@@ -80,7 +80,6 @@ import {
   buildForensicPortfolioPlan,
   computeCapitalAllocationPlan,
   DEFAULT_PORTFOLIO_ARCHITECT_CONFIG,
-  PORTFOLIO_ARCHITECT_PRESETS,
   type PortfolioArchitectConfig,
   type PortfolioPresetId,
   type ForensicPortfolioCandidate,
@@ -1903,7 +1902,8 @@ export default function ValuationTerminal({
   const [portfolioViewMode, setPortfolioViewMode] = useState<'cards' | 'list' | 'compact'>('list');
   const [portfolioDecisionFilter, setPortfolioDecisionFilter] = useState<'ALL' | 'AL' | 'NÖTR' | 'ALMA'>('ALL');
   const [favoritesDecisionFilter, setFavoritesDecisionFilter] = useState<'ALL' | 'AL' | 'NÖTR' | 'ALMA'>('ALL');
-  const [savedTableSort, setSavedTableSort] = useState<{ key: 'score' | 'ticker' | 'price' | 'fairValue' | 'discount' | 'decision' | 'date'; direction: 'asc' | 'desc' }>({ key: 'score', direction: 'desc' });
+  const [savedTableSort, setSavedTableSort] = useState<{ key: 'score' | 'ticker' | 'price' | 'fairValue' | 'discount' | 'decision' | 'date' | 'sector' | 'targetWeight' | 'lots' | 'avgCost' | 'amount' | 'pnl'; direction: 'asc' | 'desc' }>({ key: 'score', direction: 'desc' });
+  const [avgCostDrafts, setAvgCostDrafts] = useState<Record<string, string>>({});
   const [quickAddOpen, setQuickAddOpen] = useState<boolean>(false);
   const [quickAddQuery, setQuickAddQuery] = useState<string>('');
   const [newsCategoryFilter, setNewsCategoryFilter] = useState<string>('ALL');
@@ -1991,21 +1991,22 @@ export default function ValuationTerminal({
     return buildForensicPortfolioPlan(savedReports, portfolioTickers, architectConfig, livePriceMap);
   }, [savedReports, portfolioTickers, architectConfig, livePriceMap]);
 
+  // Model Portföy: her zaman sıfırdan bütçe dağıtımı (Başlangıç modu)
   const modelAllocationPlan = useMemo(() => {
     return computeCapitalAllocationPlan({
       holdings: forensicPortfolioPlan.modelPortfolio,
-      mode: portfolioCapitalState.allocationMode,
+      mode: 'initial',
       initialCapitalTry: portfolioCapitalState.initialCapitalTry,
-      topUpCapitalTry: portfolioCapitalState.topUpCapitalTry,
-      topUpStrategy: portfolioCapitalState.topUpStrategy,
-      savedPositions: portfolioCapitalState.positions,
+      topUpCapitalTry: 0,
+      topUpStrategy: 'smart_rebalance',
+      savedPositions: {},
       maxSingleStockWeightPct: architectConfig.maxSingleStockWeightPct,
       cashReserveWeightPct: forensicPortfolioPlan.cashReserveWeightPct,
     });
   }, [
     forensicPortfolioPlan.modelPortfolio,
     forensicPortfolioPlan.cashReserveWeightPct,
-    portfolioCapitalState,
+    portfolioCapitalState.initialCapitalTry,
     architectConfig.maxSingleStockWeightPct,
   ]);
 
@@ -2022,17 +2023,56 @@ export default function ValuationTerminal({
     return out;
   }, [portfolioTickers, forensicPortfolioPlan.candidatesByTicker]);
 
+  // Portföyüm: lot girilmişse otomatik Akıllı Dengeleme (ilave tutar hedef ağırlık açığına dağıtılır),
+  // lot yoksa girilen tutar sıfırdan hedef ağırlıklara dağıtılır.
+  const hasHoldingLots = useMemo(
+    () => portfolioHoldingCandidates.some(c => (portfolioCapitalState.positions[c.ticker]?.shares || 0) > 0),
+    [portfolioHoldingCandidates, portfolioCapitalState.positions]
+  );
+
   const holdingsAllocationPlan = useMemo(() => {
     return computeCapitalAllocationPlan({
       holdings: portfolioHoldingCandidates,
-      mode: portfolioCapitalState.allocationMode,
+      mode: hasHoldingLots ? 'topup' : 'initial',
       initialCapitalTry: portfolioCapitalState.initialCapitalTry,
       topUpCapitalTry: portfolioCapitalState.topUpCapitalTry,
-      topUpStrategy: portfolioCapitalState.topUpStrategy,
+      topUpStrategy: 'smart_rebalance',
       savedPositions: portfolioCapitalState.positions,
       maxSingleStockWeightPct: architectConfig.maxSingleStockWeightPct,
     });
-  }, [portfolioHoldingCandidates, portfolioCapitalState, architectConfig.maxSingleStockWeightPct]);
+  }, [portfolioHoldingCandidates, hasHoldingLots, portfolioCapitalState, architectConfig.maxSingleStockWeightPct]);
+
+  // Portföyüm Kâr/Zarar: (Güncel Fiyat − Ortalama Alış) × Lot
+  const getPositionPnl = useCallback((sym: string, fallbackPrice?: number | null) => {
+    const pos = portfolioCapitalState.positions[sym];
+    const shares = pos?.shares && pos.shares > 0 ? pos.shares : 0;
+    const avgCost = pos?.avgCost && pos.avgCost > 0 ? pos.avgCost : 0;
+    const cand = forensicPortfolioPlan.candidatesByTicker[sym];
+    const curPrice = cand?.price && cand.price > 0 ? cand.price : (fallbackPrice && fallbackPrice > 0 ? fallbackPrice : 0);
+    const value = shares * curPrice;
+    if (!(shares > 0 && avgCost > 0 && curPrice > 0)) {
+      return { shares, avgCost, curPrice, cost: 0, value, pnl: null as number | null, pnlPct: null as number | null };
+    }
+    const cost = shares * avgCost;
+    const pnl = value - cost;
+    return { shares, avgCost, curPrice, cost, value, pnl, pnlPct: (pnl / cost) * 100 };
+  }, [portfolioCapitalState.positions, forensicPortfolioPlan.candidatesByTicker]);
+
+  const holdingsPnlSummary = useMemo(() => {
+    let cost = 0;
+    let value = 0;
+    let tracked = 0;
+    for (const c of portfolioHoldingCandidates) {
+      const p = getPositionPnl(c.ticker);
+      if (p.pnl != null) {
+        cost += p.cost;
+        value += p.value;
+        tracked++;
+      }
+    }
+    const pnl = value - cost;
+    return { cost, value, pnl, pnlPct: cost > 0 ? (pnl / cost) * 100 : null, tracked };
+  }, [portfolioHoldingCandidates, getPositionPnl]);
 
   // Yan Yana Şirket Kıyaslama (En fazla 3 BIST Şirketi)
   const [compareTickers, setCompareTickers] = useState<string[]>([]);
@@ -2342,9 +2382,23 @@ export default function ValuationTerminal({
     updatePortfolioCapitalState(prev => {
       const nextPositions = { ...prev.positions };
       for (const r of allocResult.rows) {
+        const prevPos = nextPositions[r.ticker] || {};
+        const prevShares = prevPos.shares && prevPos.shares > 0 ? prevPos.shares : 0;
+        const prevCost = prevPos.avgCost && prevPos.avgCost > 0 ? prevPos.avgCost : 0;
+        const buyPrice = r.candidate.price > 0 ? r.candidate.price : 0;
+        let nextAvgCost = prevPos.avgCost;
+        // Yeni alım lotlarıyla ağırlıklı ortalama maliyeti güncelle
+        if (r.orderLots > 0 && buyPrice > 0 && r.finalLots > 0) {
+          if (prevShares > 0 && prevCost > 0) {
+            nextAvgCost = Number(((prevShares * prevCost + r.orderLots * buyPrice) / r.finalLots).toFixed(4));
+          } else if (prevShares === 0) {
+            nextAvgCost = buyPrice;
+          }
+        }
         nextPositions[r.ticker] = {
-          ...(nextPositions[r.ticker] || {}),
+          ...prevPos,
           shares: r.finalLots,
+          ...(nextAvgCost != null ? { avgCost: nextAvgCost } : {}),
         };
       }
       return {
@@ -2353,7 +2407,8 @@ export default function ValuationTerminal({
         positions: nextPositions,
       };
     });
-    setTopUpAppliedNotice('İlave alım lotları mevcut portföyünüze işlendi.');
+    setAvgCostDrafts({});
+    setTopUpAppliedNotice('Önerilen alımlar portföyünüze işlendi (ortalama maliyet güncellendi).');
     setTimeout(() => setTopUpAppliedNotice(null), 3500);
   }, [updatePortfolioCapitalState]);
 
@@ -2364,12 +2419,32 @@ export default function ValuationTerminal({
     const parsed = cleaned === '' ? 0 : Math.max(0, parseInt(cleaned, 10) || 0);
     updatePortfolioCapitalState(prev => ({
       ...prev,
-      ...(parsed > 0 ? { allocationMode: 'topup' as const, topUpStrategy: 'smart_rebalance' as const } : {}),
       positions: {
         ...prev.positions,
         [sym]: {
           ...(prev.positions[sym] || {}),
           shares: parsed,
+        },
+      },
+    }));
+  }, [updatePortfolioCapitalState]);
+
+  const updateHoldingAvgCost = useCallback((rawTicker: string, rawCostStr: string) => {
+    const sym = (rawTicker || '').trim().toUpperCase();
+    if (!sym) return;
+    // Türkçe ondalık (virgül) desteği: "53,35" -> 53.35
+    const draft = rawCostStr.replace(/[^0-9.,]/g, '');
+    setAvgCostDrafts(prev => ({ ...prev, [sym]: draft }));
+    const normalized = draft.replace(/\./g, '').replace(',', '.');
+    const numeric = draft.includes(',') ? Number(normalized) : Number(draft);
+    const parsed = Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+    updatePortfolioCapitalState(prev => ({
+      ...prev,
+      positions: {
+        ...prev.positions,
+        [sym]: {
+          ...(prev.positions[sym] || {}),
+          avgCost: parsed,
         },
       },
     }));
@@ -9760,11 +9835,40 @@ export default function ValuationTerminal({
               return { fairVal, priceNum, discount };
             };
 
+            const holdingSortRowMap = isPortfolio
+              ? new Map(holdingsAllocationPlan.rows.map(r => [r.ticker, r]))
+              : null;
+
             const sortedList = [...baseList].sort((a, b) => {
               const { key, direction } = savedTableSort;
               const dir = direction === 'asc' ? 1 : -1;
+              const symA = (a.ticker || '').toUpperCase();
+              const symB = (b.ticker || '').toUpperCase();
               if (key === 'ticker') {
                 return (a.ticker || '').localeCompare(b.ticker || '', 'tr') * dir;
+              }
+              if (key === 'sector') {
+                return getCompanySectorDisplayName(a.ticker, a.sector).localeCompare(getCompanySectorDisplayName(b.ticker, b.sector), 'tr') * dir;
+              }
+              if (key === 'targetWeight') {
+                return ((holdingSortRowMap?.get(symA)?.targetWeightPct ?? -1) - (holdingSortRowMap?.get(symB)?.targetWeightPct ?? -1)) * dir;
+              }
+              if (key === 'lots') {
+                return ((portfolioCapitalState.positions[symA]?.shares ?? 0) - (portfolioCapitalState.positions[symB]?.shares ?? 0)) * dir;
+              }
+              if (key === 'avgCost') {
+                return ((portfolioCapitalState.positions[symA]?.avgCost ?? 0) - (portfolioCapitalState.positions[symB]?.avgCost ?? 0)) * dir;
+              }
+              if (key === 'amount') {
+                return ((holdingSortRowMap?.get(symA)?.orderAmountTry ?? -1) - (holdingSortRowMap?.get(symB)?.orderAmountTry ?? -1)) * dir;
+              }
+              if (key === 'pnl') {
+                const pA = getPositionPnl(symA, parseFinancialNumber(a.price)).pnl ?? Number.NEGATIVE_INFINITY;
+                const pB = getPositionPnl(symB, parseFinancialNumber(b.price)).pnl ?? Number.NEGATIVE_INFINITY;
+                if (pA === pB) return 0;
+                if (pA === Number.NEGATIVE_INFINITY) return 1;
+                if (pB === Number.NEGATIVE_INFINITY) return -1;
+                return (pA - pB) * dir;
               }
               if (key === 'date') {
                 return (reportTimestamp(a) - reportTimestamp(b)) * dir;
@@ -9834,12 +9938,17 @@ export default function ValuationTerminal({
             const showArchitect = isPortfolio && portfolioWorkspaceTab === 'architect';
             const rotateOutCount = forensicPortfolioPlan.rotationSignals.rotateOut.length;
 
-            const toggleSavedSort = (key: 'score' | 'ticker' | 'price' | 'fairValue' | 'discount' | 'decision' | 'date') => {
+            const toggleSavedSort = (key: typeof savedTableSort.key) => {
               setSavedTableSort(prev => ({
                 key,
                 direction: prev.key === key && prev.direction === 'desc' ? 'asc' : 'desc'
               }));
             };
+
+            const sortArrow = (key: typeof savedTableSort.key) =>
+              savedTableSort.key === key ? (
+                <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>
+              ) : null;
 
             const formatTryInt = (val: number | null | undefined) => {
               if (val == null || !Number.isFinite(val)) return '₺0';
@@ -9884,15 +9993,6 @@ export default function ValuationTerminal({
               ] as const
             ).filter(k => architectConfig[k] !== DEFAULT_PORTFOLIO_ARCHITECT_CONFIG[k]).length;
 
-            const activePreset = PORTFOLIO_ARCHITECT_PRESETS.find(
-              p =>
-                p.config.targetCount === architectConfig.targetCount &&
-                p.config.maxSectorWeightPct === architectConfig.maxSectorWeightPct &&
-                p.config.maxSingleStockWeightPct === architectConfig.maxSingleStockWeightPct &&
-                p.config.minOcfConversionPct === architectConfig.minOcfConversionPct &&
-                p.config.includeHighQualityNeutralCount === architectConfig.includeHighQualityNeutralCount
-            );
-
             const SECTOR_BAR_COLORS = [
               'bg-slate-200',
               'bg-slate-400',
@@ -9905,67 +10005,48 @@ export default function ValuationTerminal({
             ];
 
             const renderCapitalPlannerBar = (allocResult: CapitalAllocationPlanResult, scope: 'architect' | 'holdings') => {
-              const isTopUp = portfolioCapitalState.allocationMode === 'topup';
+              // Model Portföy: her zaman sıfırdan dağıtım. Portföyüm: lot girilmişse otomatik Akıllı Dengeleme.
+              const isTopUp = scope === 'holdings' && allocResult.mode === 'topup';
               const activeAmount = isTopUp ? portfolioCapitalState.topUpCapitalTry : portfolioCapitalState.initialCapitalTry;
               const isCollapsed = scope === 'holdings' && !isHoldingsCapitalOpen;
+              const showPnl = scope === 'holdings' && holdingsPnlSummary.tracked > 0;
 
               return (
                 <div className="bg-[#151821] border border-[#232834] rounded-xl px-4 py-3 space-y-2.5">
                   <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2.5">
                       <span className="text-xs font-sans font-semibold text-slate-300 whitespace-nowrap mr-0.5">
-                        Yatırım Tutarı
+                        {isTopUp ? 'Eklenecek Tutar' : 'Yatırım Tutarı'}
                       </span>
 
-                      <div className="inline-flex items-center bg-[#101319] p-0.5 rounded-lg border border-[#232834]">
-                        <button
-                          type="button"
-                          onClick={() => updatePortfolioCapitalState(p => ({ ...p, allocationMode: 'initial' }))}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer border transition-colors ${
-                            !isTopUp
-                              ? 'bg-[#222836] text-white border-[#3b4458]'
-                              : 'text-slate-400 hover:text-slate-200 border-transparent'
-                          }`}
-                        >
-                          Başlangıç
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updatePortfolioCapitalState(p => ({ ...p, allocationMode: 'topup' }))}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-semibold cursor-pointer border transition-colors ${
-                            isTopUp
-                              ? 'bg-[#222836] text-white border-[#3b4458]'
-                              : 'text-slate-400 hover:text-slate-200 border-transparent'
-                          }`}
-                        >
-                          İlave Alım
-                        </button>
-                      </div>
-
                       {!isCollapsed && (
-                        <>
-                          <div className="flex items-center bg-[#101319] border border-[#262c38] focus-within:border-slate-400 rounded-lg px-2.5 py-1 gap-1.5">
-                            <span className="text-xs font-mono font-semibold text-slate-400">
-                              {isTopUp ? '+₺' : '₺'}
-                            </span>
-                            <input
-                              type="number"
-                              min={0}
-                              step={1000}
-                              value={activeAmount}
-                              onChange={(e) => {
-                                const parsed = Math.max(0, Number(e.target.value) || 0);
-                                updatePortfolioCapitalState(prev =>
-                                  isTopUp
-                                    ? { ...prev, topUpCapitalTry: parsed }
-                                    : { ...prev, initialCapitalTry: parsed }
-                                );
-                              }}
-                              aria-label={isTopUp ? 'İlave Yatırım Tutarı (TL)' : 'Başlangıç Sermayesi (TL)'}
-                              className="w-24 bg-transparent text-xs font-mono font-semibold text-white focus:outline-none tabular-nums"
-                            />
-                          </div>
-                        </>
+                        <div className="flex items-center bg-[#101319] border border-[#262c38] focus-within:border-slate-400 rounded-lg px-2.5 py-1 gap-1.5">
+                          <span className="text-xs font-mono font-semibold text-slate-400">
+                            {isTopUp ? '+₺' : '₺'}
+                          </span>
+                          <input
+                            type="number"
+                            min={0}
+                            step={1000}
+                            value={activeAmount > 0 ? activeAmount : ''}
+                            placeholder="0"
+                            onChange={(e) => {
+                              const parsed = Math.max(0, Number(e.target.value) || 0);
+                              updatePortfolioCapitalState(prev =>
+                                isTopUp
+                                  ? { ...prev, topUpCapitalTry: parsed }
+                                  : { ...prev, initialCapitalTry: parsed }
+                              );
+                            }}
+                            aria-label={isTopUp ? 'Eklenecek Tutar (TL)' : 'Yatırım Tutarı (TL)'}
+                            className="w-28 bg-transparent text-xs font-mono font-semibold text-white focus:outline-none tabular-nums"
+                          />
+                        </div>
+                      )}
+                      {!isCollapsed && isTopUp && (
+                        <span className="text-[11px] font-sans text-slate-500">
+                          Akıllı Dengeleme: hedef ağırlığın altında kalan hisselere dağıtılır
+                        </span>
                       )}
                     </div>
 
@@ -9975,13 +10056,29 @@ export default function ValuationTerminal({
                           {(isTopUp || allocResult.existingPortfolioValueTry > 0) && (
                             <>
                               <span className="text-slate-400">
-                                {allocResult.hasSavedLots ? 'Mevcut' : 'Baz'}: <strong className="text-slate-200">{formatTryInt(allocResult.existingPortfolioValueTry)}</strong>
+                                Mevcut: <strong className="text-slate-200">{formatTryInt(allocResult.existingPortfolioValueTry)}</strong>
+                              </span>
+                              <span className="text-slate-700">|</span>
+                            </>
+                          )}
+                          {showPnl && (
+                            <>
+                              <span className="text-slate-400">
+                                Maliyet: <strong className="text-slate-200">{formatTryInt(holdingsPnlSummary.cost)}</strong>
+                              </span>
+                              <span className="text-slate-700">|</span>
+                              <span className="text-slate-400">
+                                K/Z:{' '}
+                                <strong className={holdingsPnlSummary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                                  {holdingsPnlSummary.pnl >= 0 ? '+' : '-'}{formatTryInt(Math.abs(holdingsPnlSummary.pnl))}
+                                  {holdingsPnlSummary.pnlPct != null ? ` (${formatPctSigned(holdingsPnlSummary.pnlPct)})` : ''}
+                                </strong>
                               </span>
                               <span className="text-slate-700">|</span>
                             </>
                           )}
                           <span className="text-slate-400">
-                            Dağıtılan: <strong className="text-white">{formatTryInt(allocResult.deployedAmountTry)}</strong>
+                            {isTopUp ? 'Alınacak' : 'Dağıtılan'}: <strong className="text-white">{formatTryInt(allocResult.deployedAmountTry)}</strong>
                           </span>
                           {allocResult.cashReserveTry > 0 && (
                             <>
@@ -10006,6 +10103,22 @@ export default function ValuationTerminal({
                         </div>
                       )}
 
+                      {!isCollapsed && isTopUp && allocResult.deployedAmountTry > 0 && (
+                        <div className="flex items-center gap-2">
+                          {topUpAppliedNotice && (
+                            <span className="text-xs text-slate-300 font-sans font-medium">{topUpAppliedNotice}</span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => commitTopUpToPositions(allocResult)}
+                            className="fv-btn-primary px-3 py-1 rounded-lg text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1.5"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Alımları İşle</span>
+                          </button>
+                        </div>
+                      )}
+
                       {scope === 'holdings' && (
                         <button
                           type="button"
@@ -10018,52 +10131,6 @@ export default function ValuationTerminal({
                       )}
                     </div>
                   </div>
-
-                  {!isCollapsed && isTopUp && (
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2 pt-2.5 border-t border-[#232834]">
-                      <div className="flex items-center gap-1.5 flex-wrap text-[11px]">
-                        <span className="text-slate-400 font-sans mr-1">Dağıtım Modu:</span>
-                        <button
-                          type="button"
-                          onClick={() => updatePortfolioCapitalState(p => ({ ...p, topUpStrategy: 'smart_rebalance' }))}
-                          className={`px-2.5 py-1 rounded-md border font-sans font-medium cursor-pointer transition-colors ${
-                            portfolioCapitalState.topUpStrategy === 'smart_rebalance'
-                              ? 'bg-[#222836] text-white border-[#3b4458]'
-                              : 'bg-[#101319] text-slate-400 hover:text-slate-200 border-[#232834]'
-                          }`}
-                        >
-                          Akıllı Dengeleme
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => updatePortfolioCapitalState(p => ({ ...p, topUpStrategy: 'proportional' }))}
-                          className={`px-2.5 py-1 rounded-md border font-sans font-medium cursor-pointer transition-colors ${
-                            portfolioCapitalState.topUpStrategy === 'proportional'
-                              ? 'bg-[#222836] text-white border-[#3b4458]'
-                              : 'bg-[#101319] text-slate-400 hover:text-slate-200 border-[#232834]'
-                          }`}
-                        >
-                          Sabit Oransal
-                        </button>
-                      </div>
-
-                      {scope === 'holdings' && allocResult.deployedAmountTry > 0 && (
-                        <div className="flex items-center gap-2">
-                          {topUpAppliedNotice && (
-                            <span className="text-xs text-slate-300 font-sans font-medium">{topUpAppliedNotice}</span>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => commitTopUpToPositions(allocResult)}
-                            className="fv-btn-primary px-3 py-1 rounded-lg text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1.5"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>İlave Alımları İşle</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  )}
 
                   {!isCollapsed && allocResult.warningMessage && (
                     <div className="px-3 py-2 rounded-lg bg-[#101319] border border-[#262c38] border-l-2 border-l-amber-400 text-xs text-slate-300 font-sans flex items-center gap-2">
@@ -10129,34 +10196,6 @@ export default function ValuationTerminal({
                     {/* Sağ Aksiyonlar */}
                     {showArchitect ? (
                       <div className="flex items-center gap-2 flex-wrap text-xs">
-                        {/* Kurumsal Şablon Seçici */}
-                        <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg bg-[#101319] border border-[#232834]">
-                          {PORTFOLIO_ARCHITECT_PRESETS.map(preset => {
-                            const isActive = activePreset?.id === preset.id;
-                            const shortLbl =
-                              preset.id === 'INSTITUTIONAL_10'
-                                ? 'Standart 10'
-                                : preset.id === 'FOCUSED_8'
-                                ? 'Odaklı 8'
-                                : 'Geniş 12';
-                            return (
-                              <button
-                                key={preset.id}
-                                type="button"
-                                onClick={() => updateArchitectConfig({ ...preset.config })}
-                                title={preset.subtitle}
-                                className={`px-2.5 py-1.5 rounded-md font-sans font-medium cursor-pointer whitespace-nowrap border transition-colors ${
-                                  isActive
-                                    ? 'bg-[#222836] text-white border-[#3b4458]'
-                                    : 'text-slate-400 hover:text-slate-200 border-transparent'
-                                }`}
-                              >
-                                {shortLbl}
-                              </button>
-                            );
-                          })}
-                        </div>
-
                         {/* Hisse Sayısı Stepper */}
                         <div className="inline-flex items-center gap-1 px-1.5 py-1 rounded-lg bg-[#101319] border border-[#232834]">
                           <button
@@ -10236,14 +10275,6 @@ export default function ValuationTerminal({
                           {isArchitectFiltersOpen ? <ChevronUp className="w-3.5 h-3.5 text-slate-400" /> : <ChevronDown className="w-3.5 h-3.5 text-slate-400" />}
                         </button>
 
-                        <button
-                          type="button"
-                          disabled={forensicPortfolioPlan.modelPortfolio.length === 0}
-                          onClick={() => applyModelPortfolioWithLots(modelAllocationPlan, 'merge')}
-                          className="px-3 py-1.5 rounded-lg bg-[#101319] hover:bg-[#1e2430] text-slate-200 border border-[#2a3140] font-medium cursor-pointer disabled:opacity-40 transition-colors"
-                        >
-                          + Eksikleri Ekle
-                        </button>
                         <button
                           type="button"
                           disabled={forensicPortfolioPlan.modelPortfolio.length === 0}
@@ -10873,9 +10904,7 @@ export default function ValuationTerminal({
                                 <tr className="border-b border-[#232834] bg-[#101319] text-[11px] font-sans font-medium text-slate-400">
                                   <th className="py-2.5 px-4">Hisse</th>
                                   <th className="py-2.5 px-3 text-center">Ağırlık</th>
-                                  <th className="py-2.5 px-3 text-right">
-                                    {portfolioCapitalState.allocationMode === 'topup' ? 'İlave Alım' : 'Tutar / Lot'}
-                                  </th>
+                                  <th className="py-2.5 px-3 text-right">Tutar / Lot</th>
                                   <th className="py-2.5 px-3 text-right">Fiyat / Adil Değer</th>
                                   <th className="py-2.5 px-3 text-center">Potansiyel</th>
                                   <th className="py-2.5 px-3 text-center">Temel Kalite</th>
@@ -10887,7 +10916,7 @@ export default function ValuationTerminal({
                                   const meta = tierBadgeMeta(item.tier);
                                   const allocRow = allocRowByTicker.get(item.ticker);
                                   const statusMeta = getTargetStatusMeta(item.targetStatus);
-                                  const isTopUp = portfolioCapitalState.allocationMode === 'topup';
+                                  const isTopUp = alloc.mode === 'topup';
                                   return (
                                     <tr
                                       key={item.ticker}
@@ -11390,7 +11419,7 @@ export default function ValuationTerminal({
                     ? new Map(holdingsAllocationPlan.rows.map(r => [r.ticker, r]))
                     : null;
                   const rotateAlerts = isPortfolio ? forensicPortfolioPlan.rotationSignals.rotateOut : [];
-                  const isTopUpMode = portfolioCapitalState.allocationMode === 'topup';
+                  const isTopUpMode = holdingsAllocationPlan.mode === 'topup';
 
                   return (
                 <>
@@ -11593,13 +11622,43 @@ export default function ValuationTerminal({
                                 {savedTableSort.key === 'ticker' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
                               </span>
                             </th>
-                            <th className="py-3 px-3">Sektör</th>
+                            <th onClick={() => toggleSavedSort('sector')} className="py-3 px-3 cursor-pointer select-none hover:text-white">
+                              <span className="inline-flex items-center gap-1">
+                                <span>Sektör</span>
+                                {sortArrow('sector')}
+                              </span>
+                            </th>
                             {isPortfolio && (
                               <>
-                                <th className="py-3 px-3 text-center">Hedef Ağırlık</th>
-                                <th className="py-3 px-3 text-center">Mevcut Lot</th>
-                                <th className="py-3 px-3 text-right">
-                                  {isTopUpMode ? 'İlave Alım' : 'Tutar / Lot'}
+                                <th onClick={() => toggleSavedSort('targetWeight')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
+                                  <span className="inline-flex items-center justify-center gap-1 w-full">
+                                    <span>Hedef Ağırlık</span>
+                                    {sortArrow('targetWeight')}
+                                  </span>
+                                </th>
+                                <th onClick={() => toggleSavedSort('lots')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
+                                  <span className="inline-flex items-center justify-center gap-1 w-full">
+                                    <span>Mevcut Lot</span>
+                                    {sortArrow('lots')}
+                                  </span>
+                                </th>
+                                <th onClick={() => toggleSavedSort('avgCost')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
+                                  <span className="inline-flex items-center justify-center gap-1 w-full">
+                                    <span>Alış Fiyatı</span>
+                                    {sortArrow('avgCost')}
+                                  </span>
+                                </th>
+                                <th onClick={() => toggleSavedSort('pnl')} className="py-3 px-3 text-right cursor-pointer select-none hover:text-white">
+                                  <span className="inline-flex items-center justify-end gap-1 w-full">
+                                    <span>Kâr / Zarar</span>
+                                    {sortArrow('pnl')}
+                                  </span>
+                                </th>
+                                <th onClick={() => toggleSavedSort('amount')} className="py-3 px-3 text-right cursor-pointer select-none hover:text-white">
+                                  <span className="inline-flex items-center justify-end gap-1 w-full">
+                                    <span>{isTopUpMode ? 'Önerilen Alım' : 'Tutar / Lot'}</span>
+                                    {sortArrow('amount')}
+                                  </span>
                                 </th>
                               </>
                             )}
@@ -11715,6 +11774,52 @@ export default function ValuationTerminal({
                                         aria-label={`${symUpper} mevcut lot adedi`}
                                         className="w-16 bg-[#101319] border border-[#232834] focus:border-slate-400 rounded-md px-2 py-1 text-center text-xs font-mono font-semibold text-white tabular-nums focus:outline-none"
                                       />
+                                    </td>
+                                    <td className="py-3 px-3 text-center font-mono" onClick={(e) => e.stopPropagation()}>
+                                      <input
+                                        type="text"
+                                        inputMode="decimal"
+                                        placeholder="₺0,00"
+                                        value={(() => {
+                                          if (avgCostDrafts[symUpper] != null) return avgCostDrafts[symUpper];
+                                          const c = portfolioCapitalState.positions[symUpper]?.avgCost;
+                                          return c && c > 0 ? String(c).replace('.', ',') : '';
+                                        })()}
+                                        onFocus={(e) => e.currentTarget.select()}
+                                        onChange={(e) => updateHoldingAvgCost(symUpper, e.target.value)}
+                                        onBlur={() => setAvgCostDrafts(prev => {
+                                          if (prev[symUpper] == null) return prev;
+                                          const next = { ...prev };
+                                          delete next[symUpper];
+                                          return next;
+                                        })}
+                                        aria-label={`${symUpper} ortalama alış fiyatı`}
+                                        className="w-20 bg-[#101319] border border-[#232834] focus:border-slate-400 rounded-md px-2 py-1 text-center text-xs font-mono font-semibold text-white tabular-nums focus:outline-none"
+                                      />
+                                    </td>
+                                    <td className="py-3 px-3 text-right font-mono text-xs">
+                                      {(() => {
+                                        const pnlInfo = getPositionPnl(symUpper, priceNum);
+                                        if (pnlInfo.pnl == null) {
+                                          return pnlInfo.shares > 0 && pnlInfo.curPrice > 0 ? (
+                                            <div>
+                                              <div className="text-slate-200 font-semibold">{formatTryInt(pnlInfo.value)}</div>
+                                              <div className="text-[10.5px] text-slate-500">Alış fiyatı girin</div>
+                                            </div>
+                                          ) : <span className="text-slate-500">—</span>;
+                                        }
+                                        const up = pnlInfo.pnl >= 0;
+                                        return (
+                                          <div title={`Maliyet ${formatTryInt(pnlInfo.cost)} · Güncel ${formatTryInt(pnlInfo.value)}`}>
+                                            <div className={`font-semibold ${up ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                              {up ? '+' : '-'}{formatTryInt(Math.abs(pnlInfo.pnl))}
+                                            </div>
+                                            <div className={`text-[10.5px] ${up ? 'text-emerald-400/80' : 'text-rose-400/80'}`}>
+                                              {formatPctSigned(pnlInfo.pnlPct)} · {formatTryInt(pnlInfo.value)}
+                                            </div>
+                                          </div>
+                                        );
+                                      })()}
                                     </td>
                                     <td className="py-3 px-3 text-right font-mono text-xs">
                                       {hAlloc ? (

@@ -1160,6 +1160,8 @@ export function buildForensicPortfolioPlan(
 
 export interface SavedPositionInput {
   shares?: number;
+  /** Kullanıcının girdiği ortalama alış fiyatı (TL / lot) — K/Z takibi için */
+  avgCost?: number;
   currentValueTry?: number;
   customWeightPct?: number;
 }
