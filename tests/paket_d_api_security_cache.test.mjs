@@ -1135,4 +1135,44 @@ describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Direc
     assert.equal(phase31Plan.candidatesByTicker.SHALLOW.tier, 'TIER_2_SATELLITE', 'Shallow USD depth (< $25M) must place in TIER_2_SATELLITE with caution rather than excluding');
     assert.ok(phase31Plan.candidatesByTicker.SHALLOW.cautionNotes.some(n => n.includes('$16M < $25M')));
   });
+
+  it('12. TMS 29 Parent Net Income (3Z) Priority over Un-Indexed Balance Sheet Equity (2OCF) & Discontinued Ops (3K) Exclusion', async () => {
+    const { IsYatirimApiAdapter } = await import('../lib/isyatirim-adapter.ts');
+
+    // A. ARASE 2025/09 exact real-world fixture: 2OCF is un-indexed 1.585B while 3Z is TMS 29 indexed 2.056B
+    const arase2509 = IsYatirimApiAdapter.mapPeriodDictionary(
+      '2025/09',
+      {
+        code_2OCF: 1_585_028_942,
+        code_3K: 99_000_000,
+        code_3L: 2_056_284_172,
+        code_3Z: 2_056_284_172,
+      },
+      { ticker: 'ARASE', sector: 'UTILITIES_TELCO' }
+    );
+    assert.equal(arase2509.net_income, 2_056_284_172, 'Must pick 3Z (TMS 29 indexed parent net income) instead of un-indexed 2OCF or 3K');
+
+    // B. TUPRS 2025/09 consolidated with minority share: 3L=28.55B, 3LB=238.6M, 3Z=28.31B, 2OCF=21.82B
+    const tuprs2509 = IsYatirimApiAdapter.mapPeriodDictionary(
+      '2025/09',
+      {
+        code_2OCF: 21_822_709_000,
+        code_3L: 28_549_628_000,
+        code_3LB: 238_593_000,
+        code_3Z: 28_311_035_000,
+      },
+      { ticker: 'TUPRS', sector: 'INDUSTRIAL' }
+    );
+    assert.equal(tuprs2509.net_income, 28_311_035_000, 'Must pick 3Z parent net income (excluding minority 3LB) over 2OCF');
+    assert.equal(tuprs2509.consolidated_net_income, 28_549_628_000);
+    assert.equal(tuprs2509.minority_net_income, 238_593_000);
+
+    // C. Fallback when 3Z and 3L are absent (only 2OCF exists)
+    const fallbackOnly = IsYatirimApiAdapter.mapPeriodDictionary(
+      '2026/09',
+      { code_2OCF: 4_200_000_000, code_3K: 500_000_000 },
+      { ticker: 'SOLO', sector: 'RETAIL' }
+    );
+    assert.equal(fallbackOnly.net_income, 4_200_000_000, 'Must fall back to 2OCF when 3Z/3L are absent and never pick 3K discontinued ops');
+  });
 });

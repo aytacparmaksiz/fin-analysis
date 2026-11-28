@@ -259,7 +259,7 @@ export class IsYatirimApiAdapter {
       profit_before_tax = getVal(['3G', '3I', '3M'], ['vergi öncesi kar']);
       ebt = profit_before_tax;
       tax_expense = getVal(['3J', '3N'], ['vergi gideri', 'dönem vergi gideri']);
-      net_income = getVal(['2MEZ', '3NJA', '3Z'], ['dönem net karı veya zararı', 'dönem net karı', 'dönem net kar', 'ana ortaklık payları']);
+      net_income = getVal(['3Z', '3NJA', '2MEZ'], ['ana ortaklık payları', 'dönem net karı veya zararı', 'dönem net karı', 'dönem net kar']);
 
       ebitda = technical_profit;
       operating_profit = technical_profit;
@@ -526,7 +526,9 @@ export class IsYatirimApiAdapter {
       tax_expense = getVal(['3IA', '3IB', '3IC', '3J', '3N'], ['sürdürülen faaliyetler vergi geliri (gideri)', 'dönem vergi geliri (gideri)', 'vergi gideri']);
       minority_net_income = getVal(['3LB'], ['azınlık payları', 'kontrol gücü olmayan paylar']);
       consolidated_net_income = getVal(['3L', '3J'], ['sürdürülen faaliyetler dönem karı', 'dönem karı (zararı)']);
-      net_income = getVal(['2OCF', '3Z', '3K', '3L', '3U', '2MEZ'], ['ana ortaklık payları', 'dönem net karı veya zararı', 'dönem karı (zararı)', 'dönem net kar']);
+      // TMS 29 Kuralı: Gelir tablosundaki '3Z Ana Ortaklık Payları' (veya solo '3L Dönem Karı') alım gücüne endekslidir;
+      // bilançodaki '2OCF' geçmiş ara çeyreklerde endekssiz nominal kaldığından yalnızca son yedek olabilir ('3K Durdurulan Faaliyetler' hariç tutulur).
+      net_income = getVal(['3Z', '3L', '3U', '2OCF', '2MEZ'], ['ana ortaklık payları', 'dönem net karı veya zararı', 'dönem karı (zararı)', 'dönem net kar']);
 
       depreciation = getVal(['4CAAA', '4B', '4CAB'], ['amortisman giderleri', 'amortisman & itfa payları', 'amortisman ve itfa gideri ile ilgili düzeltmeler', 'amortisman']);
       const coreEbitForEbitda = (
