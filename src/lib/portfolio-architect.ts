@@ -767,10 +767,13 @@ export function buildForensicPortfolioPlan(
     }
 
     if (trapReasons.length > 0) {
+      cand.cautionNotes = [...trapReasons];
       if (cand.upsidePct >= 30 || cand.isValueTrap) {
         cand.tier = 'TRAP_NEUTRAL';
         cand.filterReasons = trapReasons;
-        cand.roleSummary = 'Yüksek İskontolu Adli Tuzak';
+        cand.roleSummary = cand.isValueTrap
+          ? 'Yüksek İskontolu Adli Tuzak'
+          : `NÖTR • Düşük Ağırlık (${trapReasons[0]})`;
         neutralValueTraps.push(cand);
       }
       continue;
@@ -988,7 +991,6 @@ export function buildForensicPortfolioPlan(
     if (
       cand.decision === 'ALMA' ||
       cand.isValueTrap ||
-      cand.tier === 'TRAP_NEUTRAL' ||
       cand.hasForensicFailure
     ) {
       cand.targetStatus = 'FORENSIC_EXIT';
@@ -999,6 +1001,11 @@ export function buildForensicPortfolioPlan(
     } else if (cand.upsidePct < config.rotationTakeProfitUpsideThresholdPct) {
       cand.targetStatus = 'NEAR_TARGET';
       cand.targetStatusLabel = 'Hedefe Yaklaştı • Kâr Al';
+    } else if (cand.tier === 'TRAP_NEUTRAL') {
+      cand.targetStatus = 'HOLD_WATCH';
+      cand.targetStatusLabel = cand.filterReasons[0]
+        ? `NÖTR • Düşük Ağırlık (${cand.filterReasons[0]})`
+        : 'NÖTR • Düşük Ağırlık';
     } else if (config.enforceRiskFreeHurdle && cand.totalExpectedReturnPct < effectiveRiskFreeRatePct) {
       cand.targetStatus = 'BELOW_RF_HURDLE';
       cand.targetStatusLabel = 'Risksiz Faiz Altı';
@@ -1083,9 +1090,6 @@ export function buildForensicPortfolioPlan(
     } else if (cand.tier === 'TIER_3_FILTERED' && cand.hasForensicFailure) {
       outReason = cand.filterReasons[0] || '4 Boyutlu Adli Stres filtresinden düştü';
       severity = 'HIGH';
-    } else if (cand.tier === 'TRAP_NEUTRAL') {
-      outReason = cand.filterReasons[0] || 'NÖTR havuzunda adli kusur tespit edildi';
-      severity = 'HIGH';
     } else if (cand.upsidePct < config.rotationTakeProfitUpsideThresholdPct) {
       if (cand.upsidePct <= 0) {
         outReason = `Hedef adil değerine ulaştı/aştı (Fiyat ₺${cand.price.toFixed(2)} ≥ Adil Değer ₺${cand.fairValue.toFixed(2)}) — Kâr Realizasyonu & Rotasyon`;
@@ -1094,9 +1098,6 @@ export function buildForensicPortfolioPlan(
         outReason = `Adil değer hedefine yaklaştı (Kalan marj +%${cand.upsidePct.toFixed(1)} < %${config.rotationTakeProfitUpsideThresholdPct} eşiği) — Kademeli Rotasyon Hazırlığı`;
         severity = 'MEDIUM';
       }
-    } else if (cand.decision === 'NÖTR' && cand.tier !== 'A_PLUS_NEUTRAL') {
-      outReason = `NÖTR görünüm ve yetersiz kalite/iskonto tamponu (Skor ${cand.score})`;
-      severity = 'MEDIUM';
     }
 
     if (outReason) {
@@ -1118,6 +1119,8 @@ export function buildForensicPortfolioPlan(
           ? 'Çekirdek AL — Güçlü Tut'
           : cand.tier === 'A_PLUS_NEUTRAL'
           ? 'A+ Kalite NÖTR — Hedefe Yakın İzle'
+          : cand.decision === 'NÖTR'
+          ? `NÖTR • Düşük Ağırlık (${cand.cautionNotes[0] || `Skor ${cand.score}`})`
           : 'Uydu AL — Ağırlık Kontrollü Tut';
       hold.push({ candidate: cand, statusLabel: label });
     }
@@ -1302,11 +1305,15 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
   const n = holdings.length;
   const prices = holdings.map(h => (Number.isFinite(h.price) && h.price > 0 ? h.price : 0));
 
-  // 1. Hedef ağırlıkları çöz
-  const hasCustomOverride = holdings.some(h => {
+  // 1. Hedef ağırlıkları çöz (Özel % sabitleme, %0 Sadece Tut dondurma ve Otomatik Kademe ağırlıkları)
+  const customWeights = holdings.map(h => {
     const cw = savedPositions[h.ticker]?.customWeightPct;
-    return cw != null && Number.isFinite(cw) && cw > 0;
+    return cw != null && Number.isFinite(cw) && cw >= 0 ? Math.min(100, cw) : null;
   });
+  const hasExplicitZero = customWeights.map(cw => cw !== null && cw === 0);
+  const hasPositiveCustom = customWeights.map(cw => cw !== null && cw > 0);
+  const hasCustomOverride = customWeights.some(cw => cw !== null);
+
   const recSum = holdings.reduce((acc, h) => acc + (h.recommendedWeightPct || 0), 0);
   const explicitCashReservePct =
     input.cashReserveWeightPct != null && Number.isFinite(input.cashReserveWeightPct) && input.cashReserveWeightPct > 0
@@ -1320,9 +1327,9 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
   ) {
     targetWeights = holdings.map(h => round1(h.recommendedWeightPct || 0));
   } else {
-    const rawW = holdings.map(h => {
-      const cw = savedPositions[h.ticker]?.customWeightPct;
-      if (cw != null && Number.isFinite(cw) && cw > 0) return cw;
+    const autoMultipliers = holdings.map((h, i) => {
+      if (customWeights[i] !== null) return 0;
+      if (h.targetStatus === 'FORENSIC_EXIT') return 0;
       const tierMult =
         h.tier === 'TIER_1_CORE'
           ? 1.35
@@ -1330,42 +1337,66 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
           ? 1.0
           : h.tier === 'A_PLUS_NEUTRAL'
           ? 0.85
-          : h.targetStatus === 'FORENSIC_EXIT'
-          ? 0.25
-          : 0.65;
+          : 0.6;
       const scoreBoost = h.score >= 90 ? 1.08 : 1.0;
       return tierMult * scoreBoost;
     });
 
-    const sumR = rawW.reduce((a, b) => a + b, 0);
-    let wPct = rawW.map(w => (sumR > 0 ? (w / sumR) * 100 : 100 / n));
-    const singleCap = input.maxSingleStockWeightPct;
-    if (singleCap != null && singleCap > 0 && n * singleCap >= 105) {
-      for (let iter = 0; iter < 4; iter++) {
-        let excess = 0;
-        const capped = wPct.map(() => false);
-        wPct = wPct.map((w, i) => {
-          if (w > singleCap) {
-            excess += w - singleCap;
-            capped[i] = true;
-            return singleCap;
-          }
-          return w;
-        });
-        if (excess > 0.05) {
-          const uncappedSum = wPct.reduce((acc, w, i) => (!capped[i] && w < singleCap - 0.1 ? acc + w : acc), 0);
-          if (uncappedSum > 0) {
-            wPct = wPct.map((w, i) =>
-              !capped[i] && w < singleCap - 0.1 ? w + (excess * w) / uncappedSum : w
+    const pinnedSum = customWeights.reduce<number>((acc, cw) => acc + (cw !== null && cw > 0 ? cw : 0), 0);
+    const autoSum = autoMultipliers.reduce((a, b) => a + b, 0);
+    let wPct = new Array<number>(n).fill(0);
+
+    if (pinnedSum >= 100 || (pinnedSum > 0 && autoSum <= 0)) {
+      wPct = customWeights.map(cw => (cw !== null && cw > 0 && pinnedSum > 0 ? (cw / pinnedSum) * 100 : 0));
+    } else {
+      const remainingPct = Math.max(0, 100 - pinnedSum);
+      const autoCount = autoMultipliers.filter(m => m > 0).length;
+      wPct = holdings.map((_, i) => {
+        if (customWeights[i] !== null) return customWeights[i]!;
+        if (autoSum > 0) return (autoMultipliers[i] / autoSum) * remainingPct;
+        return 0;
+      });
+
+      const singleCap = input.maxSingleStockWeightPct;
+      if (singleCap != null && singleCap > 0 && autoCount * singleCap >= remainingPct * 1.05) {
+        for (let iter = 0; iter < 4; iter++) {
+          let excess = 0;
+          const capped = wPct.map((_, i) => customWeights[i] !== null || autoMultipliers[i] <= 0);
+          wPct = wPct.map((w, i) => {
+            if (!capped[i] && w > singleCap) {
+              excess += w - singleCap;
+              capped[i] = true;
+              return singleCap;
+            }
+            return w;
+          });
+          if (excess > 0.05) {
+            const uncappedSum = wPct.reduce(
+              (acc, w, i) => (!capped[i] && w < singleCap - 0.1 ? acc + w : acc),
+              0
             );
+            if (uncappedSum > 0) {
+              wPct = wPct.map((w, i) =>
+                !capped[i] && w < singleCap - 0.1 ? w + (excess * w) / uncappedSum : w
+              );
+            }
           }
         }
       }
     }
+
     targetWeights = wPct.map(w => round1(w));
-    const roundedSum = targetWeights.reduce((a, b) => a + b, 0);
-    if (targetWeights.length > 0 && Math.abs(100 - roundedSum) >= 0.05) {
-      targetWeights[0] = round1(targetWeights[0] + (100 - roundedSum));
+    const totalActive = targetWeights.reduce((a, b) => a + b, 0);
+    if (totalActive > 0 && Math.abs(100 - totalActive) >= 0.05) {
+      const adjustIdx = holdings.findIndex((_, i) => customWeights[i] === null && targetWeights[i] > 0);
+      if (adjustIdx !== -1) {
+        targetWeights[adjustIdx] = round1(Math.max(0, targetWeights[adjustIdx] + (100 - totalActive)));
+      } else if (pinnedSum >= 100 || autoSum <= 0) {
+        const firstPinnedIdx = holdings.findIndex((_, i) => hasPositiveCustom[i]);
+        if (firstPinnedIdx !== -1) {
+          targetWeights[firstPinnedIdx] = round1(Math.max(0, targetWeights[firstPinnedIdx] + (100 - totalActive)));
+        }
+      }
     }
   }
 
@@ -1394,13 +1425,26 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         skipReasons[i] = 'Canlı fiyat verisi eksik';
         return false;
       }
-      if (h.targetStatus === 'FORENSIC_EXIT') {
+      if (hasExplicitZero[i]) {
+        skippedFlags[i] = true;
+        skipReasons[i] = 'Sadece Tut (%0 Hedef)';
+        return false;
+      }
+      if (!hasPositiveCustom[i] && (h.targetStatus === 'FORENSIC_EXIT' || targetWeights[i] <= 0)) {
         skippedFlags[i] = true;
         skipReasons[i] = h.targetStatusLabel || 'Adli Çıkış / Risk';
         return false;
       }
       return true;
     });
+
+    const eligCount = eligibleMask.filter(Boolean).length;
+    const effectiveLotCap =
+      explicitCashReservePct > 0
+        ? input.maxSingleStockWeightPct
+        : hasCustomOverride || (input.maxSingleStockWeightPct != null && eligCount * input.maxSingleStockWeightPct < 105)
+        ? undefined
+        : input.maxSingleStockWeightPct;
 
     const eligSumW = targetWeights.reduce((acc, w, i) => (eligibleMask[i] ? acc + w : acc), 0);
     if (eligSumW > 0 && equityBudgetTry > 0) {
@@ -1413,7 +1457,7 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         prices,
         eligibleMask,
         undefined,
-        input.maxSingleStockWeightPct,
+        effectiveLotCap,
         budgetToDeployTry
       );
     } else if (budgetToDeployTry > 0 && equityBudgetTry <= 0) {
@@ -1450,7 +1494,9 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
     } else if (safeInitial > 0) {
       // Başlangıç sermayesinden baz pozisyonları simüle et
       const baseEquityTry = round2(safeInitial * (1 - explicitCashReservePct / 100));
-      const baseMask = holdings.map((h, i) => prices[i] > 0 && h.targetStatus !== 'FORENSIC_EXIT');
+      const baseMask = holdings.map(
+        (h, i) => prices[i] > 0 && !hasExplicitZero[i] && (hasPositiveCustom[i] || (h.targetStatus !== 'FORENSIC_EXIT' && targetWeights[i] > 0))
+      );
       const baseSumW = targetWeights.reduce((acc, w, i) => (baseMask[i] ? acc + w : acc), 0);
       if (baseSumW > 0 && baseEquityTry > 0) {
         const baseTargets = targetWeights.map((w, i) => (baseMask[i] ? baseEquityTry * (w / baseSumW) : 0));
@@ -1460,7 +1506,7 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
           prices,
           baseMask,
           undefined,
-          input.maxSingleStockWeightPct,
+          hasCustomOverride ? undefined : input.maxSingleStockWeightPct,
           safeInitial
         );
         existingValues = existingLots.map((l, i) => round2(l * prices[i]));
@@ -1468,7 +1514,6 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
     }
 
     const existingTotalTry = round2(existingValues.reduce((a, b) => a + b, 0));
-    const postTopUpTargetTotal = existingTotalTry + equityBudgetTry;
 
     const eligibleMask = holdings.map((h, i) => {
       if (prices[i] <= 0) {
@@ -1476,29 +1521,55 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         skipReasons[i] = 'Fiyat yok';
         return false;
       }
-      if (h.targetStatus === 'FORENSIC_EXIT' || h.targetStatus === 'TARGET_REACHED') {
+      if (hasExplicitZero[i]) {
         skippedFlags[i] = true;
-        skipReasons[i] = h.targetStatusLabel;
+        skipReasons[i] = 'Sadece Tut (%0 Hedef)';
         return false;
       }
-      if (topUpStrategy === 'smart_rebalance' && h.targetStatus === 'NEAR_TARGET') {
-        skippedFlags[i] = true;
-        skipReasons[i] = 'Hedefe Yakın • 0 ₺ Alım';
-        return false;
+      if (!hasPositiveCustom[i]) {
+        if (h.targetStatus === 'FORENSIC_EXIT' || h.targetStatus === 'TARGET_REACHED') {
+          skippedFlags[i] = true;
+          skipReasons[i] = h.targetStatusLabel;
+          return false;
+        }
+        if (topUpStrategy === 'smart_rebalance' && h.targetStatus === 'NEAR_TARGET') {
+          skippedFlags[i] = true;
+          skipReasons[i] = 'Hedefe Yakın • 0 ₺ Alım';
+          return false;
+        }
+        if (targetWeights[i] <= 0) {
+          skippedFlags[i] = true;
+          skipReasons[i] = '0 ₺ Alım';
+          return false;
+        }
       }
       return true;
     });
 
+    // Dondurulan / alım dışı bırakılan hisselerin mevcut değeri diğer hisselerin hedef açığını şişirmemelidir
+    const existingEligibleTry = round2(
+      existingValues.reduce((acc, val, i) => (eligibleMask[i] ? acc + val : acc), 0)
+    );
+    const postTopUpEligibleTotal = existingEligibleTry + equityBudgetTry;
+
+    const eligCount = eligibleMask.filter(Boolean).length;
+    const effectiveLotCap =
+      explicitCashReservePct > 0
+        ? input.maxSingleStockWeightPct
+        : hasCustomOverride || (input.maxSingleStockWeightPct != null && eligCount * input.maxSingleStockWeightPct < 105)
+        ? undefined
+        : input.maxSingleStockWeightPct;
+
     const eligSumW = targetWeights.reduce((acc, w, i) => (eligibleMask[i] ? acc + w : acc), 0);
     if (eligSumW <= 0) {
       warningMessage =
-        'Mevcut hisselerin tamamı hedef fiyata ulaşmış veya çıkış sinyali üretiyor. İlave nakdi dağıtmadan önce rotasyon yapmanız önerilir.';
+        'Mevcut hisselerin tamamı hedef fiyata ulaşmış veya dondurulmuş durumda. Yeni alım için hedef ağırlık belirleyebilir veya rotasyon yapabilirsiniz.';
     } else if (equityBudgetTry > 0) {
       const eligNormW = targetWeights.map((w, i) => (eligibleMask[i] ? w / eligSumW : 0));
       if (topUpStrategy === 'smart_rebalance') {
         const deficits = holdings.map((_, i) => {
           if (!eligibleMask[i]) return 0;
-          const desiredFinal = postTopUpTargetTotal * eligNormW[i];
+          const desiredFinal = postTopUpEligibleTotal * eligNormW[i];
           return Math.max(0, desiredFinal - existingValues[i]);
         });
         const sumDeficit = deficits.reduce((a, b) => a + b, 0);
@@ -1521,8 +1592,8 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         prices,
         eligibleMask,
         existingValues,
-        input.maxSingleStockWeightPct,
-        existingTotalTry + budgetToDeployTry
+        effectiveLotCap,
+        existingEligibleTry + budgetToDeployTry
       );
     }
   }

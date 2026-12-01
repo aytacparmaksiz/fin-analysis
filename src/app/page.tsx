@@ -1904,6 +1904,7 @@ export default function ValuationTerminal({
   const [favoritesDecisionFilter, setFavoritesDecisionFilter] = useState<'ALL' | 'AL' | 'NÖTR' | 'ALMA'>('ALL');
   const [savedTableSort, setSavedTableSort] = useState<{ key: 'score' | 'ticker' | 'price' | 'fairValue' | 'discount' | 'decision' | 'date' | 'sector' | 'targetWeight' | 'lots' | 'avgCost' | 'amount' | 'pnl'; direction: 'asc' | 'desc' }>({ key: 'score', direction: 'desc' });
   const [avgCostDrafts, setAvgCostDrafts] = useState<Record<string, string>>({});
+  const [customWeightDrafts, setCustomWeightDrafts] = useState<Record<string, string>>({});
   const [quickAddOpen, setQuickAddOpen] = useState<boolean>(false);
   const [quickAddQuery, setQuickAddQuery] = useState<string>('');
   const [newsCategoryFilter, setNewsCategoryFilter] = useState<string>('ALL');
@@ -2448,6 +2449,63 @@ export default function ValuationTerminal({
         },
       },
     }));
+  }, [updatePortfolioCapitalState]);
+
+  const updateHoldingCustomWeight = useCallback((rawTicker: string, rawWeightStr: string) => {
+    const sym = (rawTicker || '').trim().toUpperCase();
+    if (!sym) return;
+    const draft = rawWeightStr.replace(/[^0-9.,]/g, '');
+    setCustomWeightDrafts(prev => ({ ...prev, [sym]: draft }));
+    if (draft.trim() === '') {
+      updatePortfolioCapitalState(prev => {
+        const nextPos = { ...(prev.positions[sym] || {}) };
+        delete nextPos.customWeightPct;
+        return {
+          ...prev,
+          positions: {
+            ...prev.positions,
+            [sym]: nextPos,
+          },
+        };
+      });
+      return;
+    }
+    const normalized = draft.replace(/\./g, '').replace(',', '.');
+    const numeric = draft.includes(',') ? Number(normalized) : Number(draft);
+    if (!Number.isFinite(numeric) || numeric < 0) return;
+    const clamped = Math.min(100, Math.max(0, Number(numeric.toFixed(2))));
+    updatePortfolioCapitalState(prev => ({
+      ...prev,
+      positions: {
+        ...prev.positions,
+        [sym]: {
+          ...(prev.positions[sym] || {}),
+          customWeightPct: clamped,
+        },
+      },
+    }));
+  }, [updatePortfolioCapitalState]);
+
+  const resetHoldingCustomWeight = useCallback((rawTicker: string) => {
+    const sym = (rawTicker || '').trim().toUpperCase();
+    if (!sym) return;
+    setCustomWeightDrafts(prev => {
+      if (prev[sym] == null) return prev;
+      const next = { ...prev };
+      delete next[sym];
+      return next;
+    });
+    updatePortfolioCapitalState(prev => {
+      const nextPos = { ...(prev.positions[sym] || {}) };
+      delete nextPos.customWeightPct;
+      return {
+        ...prev,
+        positions: {
+          ...prev.positions,
+          [sym]: nextPos,
+        },
+      };
+    });
   }, [updatePortfolioCapitalState]);
 
   const swapPortfolioTicker = useCallback((removeTicker: string, addTicker?: string | null) => {
@@ -11741,17 +11799,73 @@ export default function ValuationTerminal({
                                 </td>
                                 {isPortfolio && (
                                   <>
-                                    <td className="py-3 px-3 text-center font-mono text-xs">
-                                      {hAlloc ? (
-                                        <div className="inline-flex flex-col items-center">
-                                          <span className="font-semibold text-white">%{hAlloc.targetWeightPct.toFixed(1)}</span>
-                                          {isTopUpMode && (
-                                            <span className="text-[10px] text-slate-400">
-                                              {hAlloc.existingWeightPct.toFixed(1)}% → {hAlloc.finalWeightPct.toFixed(1)}%
-                                            </span>
-                                          )}
-                                        </div>
-                                      ) : <span className="text-slate-500">—</span>}
+                                    <td className="py-3 px-3 text-center font-mono text-xs" onClick={(e) => e.stopPropagation()}>
+                                      {hAlloc ? (() => {
+                                        const customW = portfolioCapitalState.positions[symUpper]?.customWeightPct;
+                                        const hasCustomW = customW != null && Number.isFinite(customW);
+                                        const isFrozenZero = hasCustomW && customW === 0;
+                                        return (
+                                          <div className="inline-flex flex-col items-center gap-0.5">
+                                            <div className="inline-flex items-center gap-1">
+                                              <input
+                                                type="text"
+                                                inputMode="decimal"
+                                                placeholder={`%${hAlloc.targetWeightPct.toFixed(1)}`}
+                                                value={
+                                                  customWeightDrafts[symUpper] != null
+                                                    ? customWeightDrafts[symUpper]
+                                                    : hasCustomW
+                                                    ? String(customW).replace('.', ',')
+                                                    : ''
+                                                }
+                                                onFocus={(e) => e.currentTarget.select()}
+                                                onChange={(e) => updateHoldingCustomWeight(symUpper, e.target.value)}
+                                                onBlur={() => setCustomWeightDrafts(prev => {
+                                                  if (prev[symUpper] == null) return prev;
+                                                  const next = { ...prev };
+                                                  delete next[symUpper];
+                                                  return next;
+                                                })}
+                                                title="Özel hedef ağırlık (%) girin; sadece mevcut lotları tutup yeni alım yapmamak için 0 yazın"
+                                                aria-label={`${symUpper} hedef ağırlık yüzdesi`}
+                                                className={`w-16 bg-[#101319] border rounded-md px-1.5 py-1 text-center text-xs font-mono font-semibold tabular-nums focus:outline-none ${
+                                                  isFrozenZero
+                                                    ? 'border-amber-400/50 text-amber-300 focus:border-amber-300'
+                                                    : hasCustomW
+                                                    ? 'border-sky-500/50 text-sky-300 focus:border-sky-400'
+                                                    : 'border-[#232834] text-white placeholder:text-white placeholder:font-semibold focus:border-slate-400 focus:placeholder:text-slate-500'
+                                                }`}
+                                              />
+                                              {hasCustomW && (
+                                                <button
+                                                  type="button"
+                                                  onClick={() => resetHoldingCustomWeight(symUpper)}
+                                                  title="Otomatik ağırlığa döndür"
+                                                  aria-label={`${symUpper} özel ağırlığı sıfırla`}
+                                                  className="text-[11px] leading-none text-slate-400 hover:text-white cursor-pointer px-0.5"
+                                                >
+                                                  ×
+                                                </button>
+                                              )}
+                                            </div>
+                                            {isFrozenZero ? (
+                                              <span className="text-[10px] text-amber-300/90 whitespace-nowrap">Sadece Tut (%0)</span>
+                                            ) : isTopUpMode ? (
+                                              <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                                                {hAlloc.existingWeightPct.toFixed(1)}% → {hAlloc.finalWeightPct.toFixed(1)}%
+                                              </span>
+                                            ) : hasCustomW ? (
+                                              <span className="text-[10px] text-sky-400/80 whitespace-nowrap">
+                                                Özel %{hAlloc.targetWeightPct.toFixed(1)}
+                                              </span>
+                                            ) : hAlloc.candidate.tier === 'TRAP_NEUTRAL' ? (
+                                              <span className="text-[10px] text-amber-300/80 whitespace-nowrap" title={hAlloc.candidate.cautionNotes.join(' · ')}>
+                                                Düşük Ağırlık
+                                              </span>
+                                            ) : null}
+                                          </div>
+                                        );
+                                      })() : <span className="text-slate-500">—</span>}
                                     </td>
                                     <td className="py-3 px-3 text-center font-mono" onClick={(e) => e.stopPropagation()}>
                                       <input
@@ -11863,11 +11977,15 @@ export default function ValuationTerminal({
                                         {discount >= 0 ? `+${discount}%` : `${discount}%`}
                                       </span>
                                     ) : <span className="text-slate-500">—</span>}
-                                    {isPortfolio && hStatusMeta && (hAlloc?.candidate.targetStatus === 'TARGET_REACHED' || hAlloc?.candidate.targetStatus === 'NEAR_TARGET' || hAlloc?.candidate.targetStatus === 'FORENSIC_EXIT') && (
+                                    {isPortfolio && hStatusMeta && (hAlloc?.candidate.targetStatus === 'TARGET_REACHED' || hAlloc?.candidate.targetStatus === 'NEAR_TARGET' || hAlloc?.candidate.targetStatus === 'FORENSIC_EXIT') ? (
                                       <span className={`text-[10px] font-sans font-medium whitespace-nowrap ${hStatusMeta.cls}`}>
                                         {hStatusMeta.label}
                                       </span>
-                                    )}
+                                    ) : isPortfolio && hAlloc?.candidate.tier === 'TRAP_NEUTRAL' && hAlloc.candidate.cautionNotes[0] ? (
+                                      <span className="text-[10px] font-sans font-medium whitespace-nowrap text-amber-300/90" title={hAlloc.candidate.cautionNotes.join(' · ')}>
+                                        {hAlloc.candidate.cautionNotes[0]}
+                                      </span>
+                                    ) : null}
                                   </div>
                                 </td>
                                 <td className="py-3 px-3 text-center font-mono font-medium text-xs text-slate-200">

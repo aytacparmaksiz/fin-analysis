@@ -645,4 +645,112 @@ describe('KAP Disclosure Intelligence & Redesigned Panel UI/UX Verification Suit
     assert.equal(sha256('src/app/simply/simply-view.tsx'), sha256('app/simply/simply-view.tsx'));
     assert.equal(sha256('src/app/page.tsx'), sha256('app/page.tsx'));
   });
+
+  it('11. Non-Trap NOTR Satellite Allocation (MGROS/RGYAS), Zero Phantom Weight on ALMA/Traps, Frozen-Pool Deficit Isolation & Custom Target Weight (%)', () => {
+    const mkHist = ({ ni, ocf, wc, ebM, roic, wacc, netDebt, eb }) => [
+      { period: '2025/12', net_income: ni, operating_cash_flow: ocf, working_capital_change: wc, ebitda_margin: ebM, net_margin: ebM * 0.5, roic, real_wacc: wacc, eva_spread: roic - wacc, net_debt: netDebt, ebitda: eb },
+      { period: '2026/03', net_income: ni, operating_cash_flow: ocf, working_capital_change: wc, ebitda_margin: ebM, net_margin: ebM * 0.5, roic, real_wacc: wacc, eva_spread: roic - wacc, net_debt: netDebt, ebitda: eb },
+      { period: '2026/06', net_income: ni, operating_cash_flow: ocf, working_capital_change: wc, ebitda_margin: ebM, net_margin: ebM * 0.5, roic, real_wacc: wacc, eva_spread: roic - wacc, net_debt: netDebt, ebitda: eb },
+      { period: '2026/09', net_income: ni, operating_cash_flow: ocf, working_capital_change: wc, ebitda_margin: ebM, net_margin: ebM * 0.5, roic, real_wacc: wacc, eva_spread: roic - wacc, net_debt: netDebt, ebitda: eb },
+    ];
+    const mkRep = (ticker, sector, price, fairValue, score, decision, histArgs, isValueTrap = false) => ({
+      id: `rep11-${ticker}`,
+      ticker,
+      price: String(price),
+      fairValue: String(fairValue),
+      isValueTrap,
+      createdAt: '2026-11-28',
+      period: '2026/09',
+      report: '',
+      decision,
+      score: `${score}/100`,
+      sector,
+      extractedData: {
+        company_name: ticker,
+        sector,
+        reporting_period: '2026/09',
+        financial_history: mkHist(histArgs),
+        valuation: { fair_value: fairValue, score, is_value_trap: isValueTrap, roic: histArgs.roic, real_wacc: histArgs.wacc, eva_spread: histArgs.roic - histArgs.wacc },
+      },
+    });
+
+    const reports = [
+      mkRep('TUPRS', 'INDUSTRIAL', 250, 550, 88, 'AL', { ni: 1000, ocf: 1700, wc: 100, ebM: 14, roic: 35, wacc: 14, netDebt: -5000, eb: 4000 }),
+      mkRep('CLEBI', 'AVIATION', 200, 480, 92, 'AL', { ni: 800, ocf: 1400, wc: 50, ebM: 28, roic: 32, wacc: 13, netDebt: -1000, eb: 2500 }),
+      mkRep('MGROS', 'RETAIL', 400, 880, 72, 'NÖTR', { ni: 500, ocf: 3000, wc: 70, ebM: 5.9, roic: 6.3, wacc: 16.8, netDebt: 400, eb: 2400 }, false),
+      mkRep('RGYAS', 'REIT', 150, 320, 76, 'NÖTR', { ni: 900, ocf: 530, wc: -180, ebM: 86, roic: 7.9, wacc: 17.5, netDebt: 2000, eb: 1200 }, false),
+      mkRep('BADTRAP', 'INDUSTRIAL', 50, 90, 45, 'NÖTR', { ni: -200, ocf: 300, wc: 280, ebM: 4, roic: -3, wacc: 16, netDebt: 3000, eb: 300 }, true),
+      mkRep('FROTO', 'INDUSTRIAL', 100, 105, 86, 'NÖTR', { ni: 800, ocf: 950, wc: 50, ebM: 12, roic: 22, wacc: 14, netDebt: 500, eb: 1500 }, false),
+    ];
+
+    const plan = buildForensicPortfolioPlan(reports, ['TUPRS', 'CLEBI', 'MGROS', 'RGYAS', 'BADTRAP']);
+
+    // 1. MGROS ve RGYAS Model Portföy'e otomatik girmez ama Portföyüm'de FORENSIC_EXIT olmaz (HOLD_WATCH + uyarı notu)
+    assert.equal(plan.modelPortfolio.some(m => m.ticker === 'MGROS' || m.ticker === 'RGYAS'), false);
+    assert.equal(plan.candidatesByTicker.MGROS.targetStatus, 'HOLD_WATCH');
+    assert.equal(plan.candidatesByTicker.RGYAS.targetStatus, 'HOLD_WATCH');
+    assert.ok(plan.candidatesByTicker.MGROS.cautionNotes[0]?.includes('Negatif EVA'), 'MGROS must keep Negative EVA caution note');
+    assert.equal(plan.candidatesByTicker.BADTRAP.targetStatus, 'FORENSIC_EXIT', 'True value trap must stay FORENSIC_EXIT');
+
+    const holdings = ['TUPRS', 'CLEBI', 'MGROS', 'RGYAS', 'BADTRAP'].map(t => plan.candidatesByTicker[t]);
+    const autoAlloc = computeCapitalAllocationPlan({
+      holdings,
+      mode: 'initial',
+      initialCapitalTry: 100000,
+      topUpCapitalTry: 0,
+      topUpStrategy: 'smart_rebalance',
+    });
+
+    const mgrosRow = autoAlloc.rows.find(r => r.ticker === 'MGROS');
+    const rgyasRow = autoAlloc.rows.find(r => r.ticker === 'RGYAS');
+    const badRow = autoAlloc.rows.find(r => r.ticker === 'BADTRAP');
+    const tuprsRow = autoAlloc.rows.find(r => r.ticker === 'TUPRS');
+
+    assert.equal(badRow?.targetWeightPct, 0, 'True trap / ALMA must get 0% target weight (zero phantom weight)');
+    assert.equal(badRow?.orderLots, 0);
+    assert.ok((mgrosRow?.orderLots || 0) > 0 && (rgyasRow?.orderLots || 0) > 0, 'MGROS and RGYAS must receive real lot allocations');
+    assert.ok((mgrosRow?.targetWeightPct || 0) < (tuprsRow?.targetWeightPct || 0), 'Satellite NOTR weight must stay lower than Core AL weight');
+
+    // 2. Özel Hedef Ağırlık (%8 sabitleme ve %0 Sadece Tut dondurma)
+    const customAlloc = computeCapitalAllocationPlan({
+      holdings: ['TUPRS', 'CLEBI', 'MGROS', 'RGYAS'].map(t => plan.candidatesByTicker[t]),
+      mode: 'initial',
+      initialCapitalTry: 100000,
+      topUpCapitalTry: 0,
+      topUpStrategy: 'smart_rebalance',
+      savedPositions: {
+        MGROS: { customWeightPct: 8 },
+        RGYAS: { customWeightPct: 0 },
+      },
+    });
+    assert.equal(customAlloc.rows.find(r => r.ticker === 'MGROS')?.targetWeightPct, 8);
+    assert.equal(customAlloc.rows.find(r => r.ticker === 'RGYAS')?.targetWeightPct, 0);
+    assert.equal(customAlloc.rows.find(r => r.ticker === 'RGYAS')?.orderLots, 0);
+    assert.equal(
+      Math.round(customAlloc.rows.reduce((s, r) => s + r.targetWeightPct, 0)),
+      100,
+      'Remaining weights must sum cleanly to 100%'
+    );
+
+    // 3. Dondurulmuş pozisyon (FROTO NEAR_TARGET = 30.000 TL) aktif havuz açığını şişirmemelidir
+    const isolatedTopUp = computeCapitalAllocationPlan({
+      holdings: [
+        { ...plan.candidatesByTicker.TUPRS, recommendedWeightPct: 0 },
+        { ...plan.candidatesByTicker.CLEBI, recommendedWeightPct: 0 },
+        { ...plan.candidatesByTicker.FROTO, recommendedWeightPct: 0 }, // NEAR_TARGET -> skipped
+      ],
+      mode: 'topup',
+      initialCapitalTry: 100000,
+      topUpCapitalTry: 20000,
+      topUpStrategy: 'smart_rebalance',
+      savedPositions: {
+        TUPRS: { customWeightPct: 50, shares: 200 }, // 50.000 TL (aktif havuz 70k + 20k = 90k -> %50 = 45k < 50k => açık 0!)
+        CLEBI: { customWeightPct: 50, shares: 100 }, // 20.000 TL (açık 25k -> +20.000 TL tamamı CLEBI'ye gitmeli)
+        FROTO: { shares: 300 },                      // 30.000 TL dondurulmuş (NEAR_TARGET)
+      },
+    });
+    assert.equal(isolatedTopUp.rows.find(r => r.ticker === 'FROTO')?.orderLots, 0);
+    assert.equal(isolatedTopUp.rows.find(r => r.ticker === 'TUPRS')?.orderLots, 0, 'Overweight TUPRS must not receive top-up due to frozen FROTO');
+    assert.equal(isolatedTopUp.rows.find(r => r.ticker === 'CLEBI')?.orderLots, 100, '100% of +20.000 TL must rebalance into underweight CLEBI');
+  });
 });
