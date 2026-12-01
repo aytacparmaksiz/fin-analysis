@@ -1945,35 +1945,57 @@ export default function ValuationTerminal({
   const [isRefreshingLivePrices, setIsRefreshingLivePrices] = useState<boolean>(false);
   const hasAutoFetchedLivePricesRef = useRef<boolean>(false);
 
-  const refreshLivePrices = useCallback(async () => {
+  const refreshLivePrices = useCallback(async (force = false) => {
     if (isRefreshingLivePrices) return;
-    const uniqueTickers = Array.from(
-      new Set(
-        savedReports
-          .map(r => String(r.ticker || '').trim().replace(/\.IS$/i, '').toUpperCase())
-          .filter(Boolean)
-      )
-    );
-    if (uniqueTickers.length === 0) return;
+    // Öncelik sırası: Portföyüm -> Favoriler -> AL kararlılar -> 80+ skorlu NÖTR adaylar -> diğerleri
+    // Böylece ilk 80 hisse (Portföy + Model Portföy havuzu) her zaman gerçek zamanlı seans içi Yahoo BIST fiyatı alır.
+    const prioritized: string[] = [];
+    const seen = new Set<string>();
+    const pushSym = (raw: string | null | undefined) => {
+      const sym = String(raw || '').trim().replace(/\.IS$/i, '').toUpperCase();
+      if (sym && !seen.has(sym)) {
+        seen.add(sym);
+        prioritized.push(sym);
+      }
+    };
+    portfolioTickers.forEach(pushSym);
+    favoriteTickers.forEach(pushSym);
+    const latestReports = getLatestReportsPerTicker(savedReports);
+    for (const r of latestReports) {
+      if ((r.decision || '').trim().toUpperCase() === 'AL') pushSym(r.ticker);
+    }
+    for (const r of latestReports) {
+      const d = (r.decision || '').trim().toUpperCase();
+      const sc = parseNumericScore(r.score) ?? 0;
+      if (d !== 'ALMA' && sc >= 80) pushSym(r.ticker);
+    }
+    for (const r of latestReports) {
+      pushSym(r.ticker);
+    }
+    if (prioritized.length === 0) return;
     setIsRefreshingLivePrices(true);
     try {
-      const queryUrl =
-        uniqueTickers.length <= 350
-          ? `/api/live-prices?tickers=${encodeURIComponent(uniqueTickers.join(','))}`
-          : '/api/live-prices';
+      const params = new URLSearchParams();
+      if (prioritized.length <= 350) {
+        params.set('tickers', prioritized.join(','));
+      }
+      if (force) {
+        params.set('force', '1');
+      }
+      const queryUrl = params.toString() ? `/api/live-prices?${params.toString()}` : '/api/live-prices';
       const res = await fetch(queryUrl, { cache: 'no-store' });
       if (!res.ok) return;
       const json = await res.json();
       if (json?.success && json.prices && typeof json.prices === 'object') {
-        setLivePriceMap(json.prices);
+        setLivePriceMap(prev => ({ ...prev, ...json.prices }));
         setLivePriceUpdatedAt(typeof json.updatedAt === 'string' ? json.updatedAt : new Date().toISOString());
       }
     } catch (err) {
-      console.warn('[ModelPortfoy] Canlı BIST fiyat güncelleme hatası:', err);
+      console.warn('[Portfoy] Canlı BIST fiyat güncelleme hatası:', err);
     } finally {
       setIsRefreshingLivePrices(false);
     }
-  }, [isRefreshingLivePrices, savedReports]);
+  }, [isRefreshingLivePrices, savedReports, portfolioTickers, favoriteTickers]);
 
   useEffect(() => {
     if (
@@ -9886,7 +9908,11 @@ export default function ValuationTerminal({
             const getItemValuationMetrics = (item: SavedReport) => {
               const repVal = (item as any).valuation || item.extractedData?.valuation;
               const fairVal = parseFinancialNumber(item.fairValue ?? repVal?.composite_fair_value ?? repVal?.fair_value ?? repVal?.dcf_fair_value) ?? 0;
-              const priceNum = parseFinancialNumber(item.price) ?? 0;
+              const sym = (item.ticker || '').trim().replace(/\.IS$/i, '').toUpperCase();
+              const livePx = livePriceMap[sym];
+              const priceNum = (typeof livePx === 'number' && Number.isFinite(livePx) && livePx > 0)
+                ? livePx
+                : (parseFinancialNumber(item.price) ?? 0);
               const discount = (fairVal > 0 && priceNum > 0)
                 ? Number((((fairVal - priceNum) / priceNum) * 100).toFixed(1))
                 : null;
@@ -10289,29 +10315,6 @@ export default function ValuationTerminal({
                           </button>
                         </div>
 
-                        {/* Canlı BIST Fiyat Güncelleme */}
-                        <button
-                          type="button"
-                          disabled={isRefreshingLivePrices || savedReports.length === 0}
-                          onClick={() => void refreshLivePrices()}
-                          title={
-                            livePriceUpdatedAt
-                              ? `Canlı BIST fiyatları (${forensicPortfolioPlan.livePricesAppliedCount} hisse güncellendi)`
-                              : 'İş Yatırım canlı BIST fiyatlarını çekerek hedef potansiyelleri güncelle'
-                          }
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border bg-[#101319] hover:bg-[#1a1f2b] text-slate-300 hover:text-white border-[#232834] font-sans font-medium cursor-pointer disabled:opacity-40 transition-colors"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 text-slate-400 ${isRefreshingLivePrices ? 'animate-spin' : ''}`} />
-                          <span>Canlı Fiyat</span>
-                          {livePriceUpdatedAt ? (
-                            <span className="text-[10px] font-mono text-slate-400">
-                              {new Date(livePriceUpdatedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
-                            </span>
-                          ) : (
-                            <span className="text-[10px] font-sans text-slate-500">Fiyat Güncelle</span>
-                          )}
-                        </button>
-
                         {/* Açılır-Kapanır Portföy Kuralları Çekmecesi */}
                         <button
                           type="button"
@@ -10347,19 +10350,25 @@ export default function ValuationTerminal({
                       </div>
                     ) : (
                     <div className="flex items-center gap-2 flex-wrap">
-                      {isPortfolio && portfolioTickers.length > 0 && (
+                      {isPortfolio && savedReports.length > 0 && (
                         <button
                           type="button"
-                          onClick={() => {
-                            setBatchScope('PORTFOLIO');
-                            setLeaderboardSubTab('BATCH_CHANGES');
-                            navigateTo('leaderboard');
-                          }}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#101319] hover:bg-[#1e2430] text-slate-200 border border-[#2a3140] text-xs font-medium cursor-pointer transition-colors"
-                          title="Portföydeki hisselerin bilançolarını topluca güncelle ve değişimleri incele"
+                          disabled={isRefreshingLivePrices}
+                          onClick={() => void refreshLivePrices(true)}
+                          title={
+                            livePriceUpdatedAt
+                              ? `Canlı seans içi BIST fiyatları (${forensicPortfolioPlan.livePricesAppliedCount} hisse güncellendi)`
+                              : 'Canlı BIST fiyatlarını çekerek portföy değerini, K/Z ve potansiyelleri güncelle'
+                          }
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#101319] hover:bg-[#1e2430] text-slate-200 hover:text-white border border-[#2a3140] text-xs font-medium cursor-pointer disabled:opacity-40 transition-colors"
                         >
-                          <RefreshCw className="w-3.5 h-3.5 text-slate-400" />
-                          <span>Bilançoları Güncelle</span>
+                          <RefreshCw className={`w-3.5 h-3.5 text-slate-400 ${isRefreshingLivePrices ? 'animate-spin' : ''}`} />
+                          <span>Canlı Fiyat</span>
+                          {livePriceUpdatedAt && (
+                            <span className="text-[10px] font-mono text-slate-400">
+                              {new Date(livePriceUpdatedAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+                            </span>
+                          )}
                         </button>
                       )}
                       {deduplicatedSaved.length > 0 && (

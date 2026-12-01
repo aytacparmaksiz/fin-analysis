@@ -326,9 +326,19 @@ function resolveCandidateFromReport(
           }
         }
         if (rawDivPaid > 0) {
-          const calcYield = ((rawDivPaid * divUnitScale) / (price * divShareCount)) * 100;
+          // Sürdürülebilir temettü koruması: Nakit akışı ödenen temettü hem yıllıklandırılmış net kârı hem de
+          // faaliyet nakit akışını aşıyorsa (tek seferlik rezerv dağıtımı) temettü tuzağıyla Rf eşiğini delmesini engelle.
+          const latestNetInc = parseFinancialNumber(latest?.net_income);
+          const latestOcf = parseFinancialNumber(latest?.operating_cash_flow);
+          const qMonth = period.endsWith('/03') ? 3 : period.endsWith('/06') ? 6 : period.endsWith('/09') ? 9 : 12;
+          const annNet = latestNetInc != null && latestNetInc > 0 ? latestNetInc * (12 / qMonth) : 0;
+          const annOcf = latestOcf != null && latestOcf > 0 ? latestOcf * (12 / qMonth) : 0;
+          const fundingCapacity = Math.max(annNet, annOcf);
+          const sustainableDiv =
+            fundingCapacity > 0 && rawDivPaid > fundingCapacity ? fundingCapacity : rawDivPaid;
+          const calcYield = ((sustainableDiv * divUnitScale) / (price * divShareCount)) * 100;
           if (Number.isFinite(calcYield) && calcYield > 0 && calcYield <= 35) {
-            rawDividendYield = calcYield;
+            rawDividendYield = Math.min(15, calcYield);
           }
         }
       }
@@ -779,10 +789,11 @@ export function buildForensicPortfolioPlan(
       continue;
     }
 
+    const minNeutralUpside = Math.max(12, config.rotationTakeProfitUpsideThresholdPct);
     const isQualityNeutral =
       cand.score >= 85 &&
       !cand.isStalePeriod &&
-      cand.upsidePct >= 10 &&
+      cand.upsidePct >= minNeutralUpside &&
       (cand.evaSpreadPct === null || cand.evaSpreadPct >= 2.0) &&
       (cand.isNonOperatingFinancial || cand.ocfConversionPct === null || cand.ocfConversionPct >= 75);
 
