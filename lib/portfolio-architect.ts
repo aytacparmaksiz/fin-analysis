@@ -1324,6 +1324,7 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
   const hasExplicitZero = customWeights.map(cw => cw !== null && cw === 0);
   const hasPositiveCustom = customWeights.map(cw => cw !== null && cw > 0);
   const hasCustomOverride = customWeights.some(cw => cw !== null);
+  const isHardForensicExit = (h: ForensicPortfolioCandidate) => h.decision === 'ALMA' || h.isValueTrap;
 
   const recSum = holdings.reduce((acc, h) => acc + (h.recommendedWeightPct || 0), 0);
   const explicitCashReservePct =
@@ -1340,7 +1341,7 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
   } else {
     const autoMultipliers = holdings.map((h, i) => {
       if (customWeights[i] !== null) return 0;
-      if (h.targetStatus === 'FORENSIC_EXIT') return 0;
+      if (isHardForensicExit(h)) return 0;
       const tierMult =
         h.tier === 'TIER_1_CORE'
           ? 1.35
@@ -1348,6 +1349,8 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
           ? 1.0
           : h.tier === 'A_PLUS_NEUTRAL'
           ? 0.85
+          : h.tier === 'TIER_3_FILTERED'
+          ? 0.75
           : 0.6;
       const scoreBoost = h.score >= 90 ? 1.08 : 1.0;
       return tierMult * scoreBoost;
@@ -1441,7 +1444,7 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         skipReasons[i] = 'Sadece Tut (%0 Hedef)';
         return false;
       }
-      if (!hasPositiveCustom[i] && (h.targetStatus === 'FORENSIC_EXIT' || targetWeights[i] <= 0)) {
+      if (!hasPositiveCustom[i] && (isHardForensicExit(h) || targetWeights[i] <= 0)) {
         skippedFlags[i] = true;
         skipReasons[i] = h.targetStatusLabel || 'Adli Çıkış / Risk';
         return false;
@@ -1506,7 +1509,7 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
       // Başlangıç sermayesinden baz pozisyonları simüle et
       const baseEquityTry = round2(safeInitial * (1 - explicitCashReservePct / 100));
       const baseMask = holdings.map(
-        (h, i) => prices[i] > 0 && !hasExplicitZero[i] && (hasPositiveCustom[i] || (h.targetStatus !== 'FORENSIC_EXIT' && targetWeights[i] > 0))
+        (h, i) => prices[i] > 0 && !hasExplicitZero[i] && (hasPositiveCustom[i] || (!isHardForensicExit(h) && targetWeights[i] > 0))
       );
       const baseSumW = targetWeights.reduce((acc, w, i) => (baseMask[i] ? acc + w : acc), 0);
       if (baseSumW > 0 && baseEquityTry > 0) {
@@ -1538,9 +1541,9 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         return false;
       }
       if (!hasPositiveCustom[i]) {
-        if (h.targetStatus === 'FORENSIC_EXIT' || h.targetStatus === 'TARGET_REACHED') {
+        if (isHardForensicExit(h) || h.targetStatus === 'TARGET_REACHED') {
           skippedFlags[i] = true;
-          skipReasons[i] = h.targetStatusLabel;
+          skipReasons[i] = isHardForensicExit(h) ? 'Adli Çıkış / Risk' : h.targetStatusLabel;
           return false;
         }
         if (topUpStrategy === 'smart_rebalance' && h.targetStatus === 'NEAR_TARGET') {

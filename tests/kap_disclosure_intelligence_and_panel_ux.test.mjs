@@ -680,19 +680,21 @@ describe('KAP Disclosure Intelligence & Redesigned Panel UI/UX Verification Suit
       mkRep('MGROS', 'RETAIL', 400, 880, 72, 'NÖTR', { ni: 500, ocf: 3000, wc: 70, ebM: 5.9, roic: 6.3, wacc: 16.8, netDebt: 400, eb: 2400 }, false),
       mkRep('RGYAS', 'REIT', 150, 320, 76, 'NÖTR', { ni: 900, ocf: 530, wc: -180, ebM: 86, roic: 7.9, wacc: 17.5, netDebt: 2000, eb: 1200 }, false),
       mkRep('BADTRAP', 'INDUSTRIAL', 50, 90, 45, 'NÖTR', { ni: -200, ocf: 300, wc: 280, ebM: 4, roic: -3, wacc: 16, netDebt: 3000, eb: 300 }, true),
+      mkRep('PCILT', 'INDUSTRIAL', 26.22, 60.43, 79, 'AL', { ni: 100, ocf: 268, wc: 32, ebM: 7.1, roic: 45.6, wacc: 17.9, netDebt: -200, eb: 150 }, false),
       mkRep('FROTO', 'INDUSTRIAL', 100, 105, 86, 'NÖTR', { ni: 800, ocf: 950, wc: 50, ebM: 12, roic: 22, wacc: 14, netDebt: 500, eb: 1500 }, false),
     ];
 
-    const plan = buildForensicPortfolioPlan(reports, ['TUPRS', 'CLEBI', 'MGROS', 'RGYAS', 'BADTRAP']);
+    const plan = buildForensicPortfolioPlan(reports, ['TUPRS', 'CLEBI', 'MGROS', 'RGYAS', 'PCILT', 'BADTRAP']);
 
     // 1. MGROS ve RGYAS Model Portföy'e otomatik girmez ama Portföyüm'de FORENSIC_EXIT olmaz (HOLD_WATCH + uyarı notu)
-    assert.equal(plan.modelPortfolio.some(m => m.ticker === 'MGROS' || m.ticker === 'RGYAS'), false);
+    assert.equal(plan.modelPortfolio.some(m => m.ticker === 'MGROS' || m.ticker === 'RGYAS' || m.ticker === 'PCILT'), false);
     assert.equal(plan.candidatesByTicker.MGROS.targetStatus, 'HOLD_WATCH');
     assert.equal(plan.candidatesByTicker.RGYAS.targetStatus, 'HOLD_WATCH');
+    assert.equal(plan.candidatesByTicker.PCILT.tier, 'TIER_3_FILTERED');
     assert.ok(plan.candidatesByTicker.MGROS.cautionNotes[0]?.includes('Negatif EVA'), 'MGROS must keep Negative EVA caution note');
     assert.equal(plan.candidatesByTicker.BADTRAP.targetStatus, 'FORENSIC_EXIT', 'True value trap must stay FORENSIC_EXIT');
 
-    const holdings = ['TUPRS', 'CLEBI', 'MGROS', 'RGYAS', 'BADTRAP'].map(t => plan.candidatesByTicker[t]);
+    const holdings = ['TUPRS', 'CLEBI', 'MGROS', 'RGYAS', 'PCILT', 'BADTRAP'].map(t => plan.candidatesByTicker[t]);
     const autoAlloc = computeCapitalAllocationPlan({
       holdings,
       mode: 'initial',
@@ -703,11 +705,14 @@ describe('KAP Disclosure Intelligence & Redesigned Panel UI/UX Verification Suit
 
     const mgrosRow = autoAlloc.rows.find(r => r.ticker === 'MGROS');
     const rgyasRow = autoAlloc.rows.find(r => r.ticker === 'RGYAS');
+    const pciltRow = autoAlloc.rows.find(r => r.ticker === 'PCILT');
     const badRow = autoAlloc.rows.find(r => r.ticker === 'BADTRAP');
     const tuprsRow = autoAlloc.rows.find(r => r.ticker === 'TUPRS');
 
     assert.equal(badRow?.targetWeightPct, 0, 'True trap / ALMA must get 0% target weight (zero phantom weight)');
     assert.equal(badRow?.orderLots, 0);
+    assert.ok((pciltRow?.orderLots || 0) > 0 && pciltRow?.isSkippedForRotation === false, 'Non-trap Tier-3 AL (PCILT) must receive real lot allocations in Portföyüm');
+    assert.ok((pciltRow?.targetWeightPct || 0) > (mgrosRow?.targetWeightPct || 0), 'Satellite AL (PCILT 0.75x) should outweigh cautionary NOTR (MGROS 0.60x)');
     assert.ok((mgrosRow?.orderLots || 0) > 0 && (rgyasRow?.orderLots || 0) > 0, 'MGROS and RGYAS must receive real lot allocations');
     assert.ok((mgrosRow?.targetWeightPct || 0) < (tuprsRow?.targetWeightPct || 0), 'Satellite NOTR weight must stay lower than Core AL weight');
 

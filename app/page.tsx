@@ -12100,13 +12100,13 @@ export default function ValuationTerminal({
                                         {discount >= 0 ? `+${discount}%` : `${discount}%`}
                                       </span>
                                     ) : <span className="text-slate-500">—</span>}
-                                    {isPortfolio && hStatusMeta && (hAlloc?.candidate.targetStatus === 'TARGET_REACHED' || hAlloc?.candidate.targetStatus === 'NEAR_TARGET' || hAlloc?.candidate.targetStatus === 'FORENSIC_EXIT') ? (
+                                    {isPortfolio && hStatusMeta && (hAlloc?.candidate.targetStatus === 'TARGET_REACHED' || hAlloc?.candidate.targetStatus === 'NEAR_TARGET' || (hAlloc?.candidate.targetStatus === 'FORENSIC_EXIT' && (hAlloc.candidate.decision === 'ALMA' || hAlloc.candidate.isValueTrap))) ? (
                                       <span className={`text-[10px] font-sans font-medium whitespace-nowrap ${hStatusMeta.cls}`}>
                                         {hStatusMeta.label}
                                       </span>
-                                    ) : isPortfolio && hAlloc?.candidate.tier === 'TRAP_NEUTRAL' && hAlloc.candidate.cautionNotes[0] ? (
-                                      <span className="text-[10px] font-sans font-medium whitespace-nowrap text-amber-300/90" title={hAlloc.candidate.cautionNotes.join(' · ')}>
-                                        {hAlloc.candidate.cautionNotes[0]}
+                                    ) : isPortfolio && (hAlloc?.candidate.tier === 'TRAP_NEUTRAL' || hAlloc?.candidate.tier === 'TIER_3_FILTERED') && (hAlloc.candidate.cautionNotes[0] || hAlloc.candidate.filterReasons[0]) ? (
+                                      <span className="text-[10px] font-sans font-medium whitespace-nowrap text-amber-300/90" title={[...hAlloc.candidate.cautionNotes, ...hAlloc.candidate.filterReasons].join(' · ')}>
+                                        {hAlloc.candidate.cautionNotes[0] || hAlloc.candidate.filterReasons[0]}
                                       </span>
                                     ) : null}
                                   </div>
