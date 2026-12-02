@@ -95,6 +95,7 @@ import {
 import { analyzeRelatedPartyAndCapitalAllocationRisk, calculateDuPont5Step, calculateEarningsQuality, calculateFundamentalMomentum, calculateProbabilisticExpectedValue, parseFinancialNumber, parsePeriodSortKey, getLatestReportsPerTicker } from '@/lib/valuation';
 import { FinancialRatioEngine } from '@/lib/ratio-engine';
 import { synthesizeInvestmentThesis } from '@/lib/investment-thesis-synthesizer';
+import { calculatePiotroskiFScore } from '@/lib/piotroski';
 
 export type SimplySectionId =
   | 'sec-ozet'
@@ -1056,7 +1057,8 @@ export default function SimplyView({
   const [showSnowflakeChecklist, setShowSnowflakeChecklist] = useState(false);
   const [selectedSnowflakeFilter, setSelectedSnowflakeFilter] = useState<'all' | 'value' | 'future' | 'past' | 'health' | 'dividend'>('all');
   const [selectedSector, setSelectedSector] = useState<SectorType | 'AUTO'>('AUTO');
-  const [activeInfoPopover, setActiveInfoPopover] = useState<'zscore' | 'wacc' | 'refinitiv' | null>(null);
+  const [activeInfoPopover, setActiveInfoPopover] = useState<'zscore' | 'wacc' | 'refinitiv' | 'piotroski' | null>(null);
+  const [showPiotroskiDetails, setShowPiotroskiDetails] = useState(false);
 
   const handleSelectReport = useCallback((id: string) => {
     setSelectedSector('AUTO');
@@ -1065,6 +1067,7 @@ export default function SimplyView({
     setShowSnowflakeChecklist(false);
     setSelectedSnowflakeFilter('all');
     setActiveInfoPopover(null);
+    setShowPiotroskiDetails(false);
     if (onSelectReport) {
       onSelectReport(id);
     }
@@ -2100,6 +2103,10 @@ export default function SimplyView({
     () => thesisBreakerEvaluations.filter((e) => e.status === 'breached'),
     [thesisBreakerEvaluations]
   );
+
+  const piotroski = useMemo(() => {
+    return calculatePiotroskiFScore(chartData, currentSector);
+  }, [chartData, currentSector]);
 
   // Kar Tanesi SVG Koordinatları (280x280 viewBox, cx=140, cy=140, maxRadius=95)
   const radarPoints = useMemo(() => {
@@ -7146,6 +7153,123 @@ export default function SimplyView({
 
 
             </div>
+
+            {/* 4.6B Piotroski F-Skoru (TMS 29 Uyumlu) */}
+            {piotroski.applicable && (
+              <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-6 shadow-xl space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#282d37] pb-3 relative">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base sm:text-lg font-sans font-bold text-white">
+                      4.6B Piotroski F-Skoru
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setActiveInfoPopover((prev) => (prev === 'piotroski' ? null : 'piotroski'))}
+                      aria-label="Piotroski F-Skoru açıklaması"
+                      className="w-6 h-6 rounded-full bg-[#1d222e] hover:bg-[#2a3142] border border-[#323a4b] text-slate-300 hover:text-[#f5c242] flex items-center justify-center transition cursor-pointer"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                    </button>
+                    <span className={`text-xs sm:text-sm font-mono font-bold px-2.5 py-0.5 rounded border ${
+                      piotroski.rating === 'GÜÇLÜ'
+                        ? 'bg-emerald-950/70 border-emerald-800/60 text-emerald-400'
+                        : piotroski.rating === 'DENGELİ'
+                          ? 'bg-amber-950/70 border-amber-800/60 text-amber-400'
+                          : 'bg-rose-950/70 border-rose-800/60 text-rose-400'
+                    }`}>
+                      {piotroski.score}/{piotroski.maxScore} • {piotroski.rating}
+                    </span>
+                    <span className={`text-[11px] font-mono px-2 py-0.5 rounded border ${
+                      piotroski.tms29Aligned
+                        ? 'bg-cyan-950/50 border-cyan-800/50 text-cyan-300'
+                        : 'bg-amber-950/50 border-amber-800/50 text-amber-300'
+                    }`}>
+                      {piotroski.tms29Note}
+                    </span>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowPiotroskiDetails((prev) => !prev)}
+                    className="flex items-center gap-1.5 text-xs font-semibold text-slate-300 hover:text-white px-3 py-1.5 rounded-lg border border-[#323a4b] hover:bg-[#1d222e] transition cursor-pointer"
+                  >
+                    <span>{showPiotroskiDetails ? 'Kriterleri Gizle' : '9 Kriter Detayı'}</span>
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-150 ${showPiotroskiDetails ? 'rotate-180 text-[#f5c242]' : ''}`} />
+                  </button>
+
+                  {activeInfoPopover === 'piotroski' && (
+                    <div className="absolute left-0 top-full mt-2 w-80 sm:w-[28rem] z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-2">
+                      <div className="font-bold text-[#f5c242] flex items-center justify-between">
+                        <span>Piotroski F-Skoru (TMS 29 Uyumlu)</span>
+                        <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                      </div>
+                      <p>
+                        Kârlılık (4), Kaldıraç/Likidite (3) ve Operasyonel Verimlilik (2) olmak üzere 9 bilanço testinden oluşur. Değer tuzağı hisselerini sağlıklı şirketlerden ayırmak için kullanılır.
+                      </p>
+                      <div className="text-[11px] font-mono text-slate-400 pt-1.5 border-t border-[#232936] space-y-1">
+                        <div>• <span className="text-emerald-400">7–9 Puan:</span> Güçlü temel ivme</div>
+                        <div>• <span className="text-amber-300">4–6 Puan:</span> Dengeli / nötr görünüm</div>
+                        <div>• <span className="text-rose-400">0–3 Puan:</span> Zayıf finansal trend</div>
+                        <div className="text-cyan-300 pt-0.5">
+                          TMS 29 Koruması: Yıllık değişimler yalnızca aynı muhasebe bazındaki (TMS 29 vs TMS 29) dönemlerle kıyaslanır; baz farkı varsa o kriter değerlendirme dışı bırakılır.
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* 3 Kategori Özet Kartı */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {[
+                    { label: 'Kârlılık & Nakit', data: piotroski.groupScores.profitability },
+                    { label: 'Kaldıraç & Likidite', data: piotroski.groupScores.leverage },
+                    { label: 'Operasyonel Verimlilik', data: piotroski.groupScores.efficiency }
+                  ].map((grp) => {
+                    const pct = grp.data.max > 0 ? Math.round((grp.data.score / grp.data.max) * 100) : 0;
+                    const barCls = pct >= 70 ? 'bg-emerald-400' : pct >= 40 ? 'bg-amber-400' : 'bg-rose-400';
+                    return (
+                      <div key={grp.label} className="bg-[#1d222e] border border-[#323a4b] rounded-xl p-3.5 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-slate-300 font-medium">{grp.label}</span>
+                          <span className="font-mono font-bold text-white">{grp.data.score}/{grp.data.max}</span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-[#101319] overflow-hidden">
+                          <div className={`h-full rounded-full transition-all duration-300 ${barCls}`} style={{ width: `${pct}%` }} />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Açılır 9 Kriter Detay Listesi */}
+                {showPiotroskiDetails && (
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+                    {piotroski.criteria.map((c) => (
+                      <div
+                        key={c.id}
+                        className={`rounded-xl p-3 border text-xs space-y-1 ${
+                          c.passed === true
+                            ? 'bg-emerald-950/20 border-emerald-800/40'
+                            : c.passed === false
+                              ? 'bg-rose-950/20 border-rose-800/40'
+                              : 'bg-[#1d222e] border-[#323a4b] opacity-75'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-semibold text-white">{c.title}</span>
+                          <span className={`font-mono font-bold shrink-0 ${
+                            c.passed === true ? 'text-emerald-400' : c.passed === false ? 'text-rose-400' : 'text-slate-400'
+                          }`}>
+                            {c.passed === true ? '✓' : c.passed === false ? '✗' : '—'}
+                          </span>
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400">{c.detail}</div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* 4.7 Sermaye Tahsisi, İştirak Yapısı ve İlişkili Taraf Denetimi */}
             {(() => {
