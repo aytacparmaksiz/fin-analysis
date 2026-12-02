@@ -257,6 +257,15 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
   const formattedEvaPct = fmtPct(evaSpread, 1, true);
   const isStrongCashConv = hasOcfData && ocf > 0 && !isSupplierDebtDrivenOcf && (netIncome <= 0 || cashConv >= 0.50);
 
+  // Marj trendi (çeyreklik seri varsa gerçek yönü ölç — genişleyen marja "daralan marj" yazma)
+  const histRows = Array.isArray(input.chartData) ? input.chartData : [];
+  const prevHistRow = histRows.length >= 2 ? histRows[histRows.length - 2] : null;
+  const prevEbitdaM = prevHistRow ? toSafeNum(prevHistRow.ebitda_margin ?? prevHistRow.ebitdaMargin) : null;
+  const isMarginContracting =
+    (ebitdaMargin !== null && ebitdaMargin < 8) ||
+    (ebitdaMargin !== null && prevEbitdaM !== null && ebitdaMargin < prevEbitdaM - 1.5);
+  const isHighLeverage = !isNetCash && netDebtToEbitda !== null && netDebtToEbitda > 2.5;
+
   // Çarpanlar & Sektör Kıyaslaması (gerçek değerler null korumalı)
   const compPe = toSafeNum(input.companyMultiplesData?.multiples?.pe?.companyValue ?? input.marketMultiples?.pe);
   const secPe = toSafeNum(input.companyMultiplesData?.benchmark?.peMedian ?? input.marketMultiples?.sector_averages?.pe);
@@ -330,13 +339,41 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
       headline = `Net zarar açıklamasına rağmen faaliyet nakit akışının büyük kısmını tedarikçi vadelerini açarak (ticari borç biriktirerek) sağlayan, negatif EVA makasına sahip yüksek riskli değer tuzağı görünümü.`;
     } else {
       const evaMeta = (roic !== null && wacc !== null) ? ` (Reel ROIC: ${roicDisp} vs WACC: ${waccDisp})` : '';
-      headline = `${sectorName} sektöründe daralan operasyonel marjlar, sermaye maliyetinin altında kalan getiri${evaMeta} ve zayıf nakit dönüşümü nedeniyle iskonto görünümünün temel kaliteyle desteklenmediği risk profili.`;
+      const almaDrivers: string[] = [];
+      if (isMarginContracting) almaDrivers.push('daralan operasyonel marjlar');
+      else if (netMargin !== null && netMargin < 3) almaDrivers.push(`ince net kâr marjı (${fmtPct(netMargin)})`);
+      if (!isPositiveEva && evaSpread !== null) almaDrivers.push(`sermaye maliyetinin altında kalan getiri${evaMeta}`);
+      if (!isStrongCashConv) almaDrivers.push('zayıf nakit dönüşümü');
+      if (isHighLeverage && netDebtToEbitda !== null) almaDrivers.push(`yüksek borçluluk (${netDebtToEbitda.toFixed(2)}x NB/FAVÖK)`);
+      if (upsidePct !== null && upsidePct < 0) almaDrivers.push(`adil değerine göre ${fmtPct(upsidePct)} primli fiyatlama`);
+      if (almaDrivers.length === 0) almaDrivers.push('temel kârlılık ve değerleme dengesizliği');
+
+      const driversText = almaDrivers.length === 1
+        ? almaDrivers[0]
+        : `${almaDrivers.slice(0, -1).join(', ')} ve ${almaDrivers[almaDrivers.length - 1]}`;
+      const strongCashPrefix = isStrongCashConv
+        ? `güçlü işletme nakdi üretimine (${cashConvPct !== null ? fmtPct(cashConvPct, 0) : 'pozitif OCF'}) karşın `
+        : '';
+      const closingClause = upsidePct !== null && upsidePct < 0
+        ? 'nedeniyle güvenlik marjı sunmayan risk profili.'
+        : 'nedeniyle iskonto görünümünün temel kaliteyle desteklenmediği risk profili.';
+      headline = `${sectorName} sektöründe ${strongCashPrefix}${driversText} ${closingClause}`;
     }
   } else {
     if (isTfrs10) {
       headline = `TFRS 10 kapsamında ticari mal satışı yerine teknoloji ve girişim iştiraklerinin gerçeğe uygun değerlemesiyle büyüklük üreten, operasyonel çarpanlar yerine İştirak Portföyü Net Aktif Değeri (PD/NAD) üzerinden izlenmesi gereken portföy şirketi.`;
     } else {
-      headline = `${sectorName} sektöründe ${isPositiveEva && roic !== null ? `pozitif sermaye getirisi (${roicDisp} ROIC) üretmesine karşın` : `mevcut marj ve sermaye maliyeti dengesinde`} güçlü bir güvenlik marjı veya nakit dönüşüm ivmesi teyit edilene kadar seçici izlenmesi gereken dengeli görünüm.`;
+      const notrWaitingFor = !isPositiveEva && evaSpread !== null
+        ? `sermaye maliyetinin (${waccDisp}) üzerinde kalıcı Reel ROIC üretimi`
+        : !isStrongCashConv
+        ? 'güçlü nakit dönüşüm ivmesi'
+        : 'daha derin bir güvenlik marjı ve çeyreklik marj teyidi';
+      const notrLead = isPositiveEva && roic !== null
+        ? `pozitif sermaye getirisi (${roicDisp} ROIC) üretmesine karşın`
+        : isStrongCashConv
+        ? `güçlü nakit dönüşümüne (${cashConvPct !== null ? fmtPct(cashConvPct, 0) : 'pozitif OCF'}) karşın mevcut marj ve sermaye maliyeti dengesinde`
+        : 'mevcut marj ve sermaye maliyeti dengesinde';
+      headline = `${sectorName} sektöründe ${notrLead} ${notrWaitingFor} teyit edilene kadar seçici izlenmesi gereken dengeli görünüm.`;
     }
   }
 
@@ -410,18 +447,31 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
     whyActionParagraphs.push(`${evaParagraphLead} ${multComparison} ${growthSentence}`);
   } else if (decisionMode === 'ALMA') {
     const evaSentence = (roic !== null && wacc !== null && evaSpread !== null)
-      ? `Şirketin reel sermaye getirisi (ROIC: ${roicDisp}), reel sermaye maliyetinin (${waccDisp}) ${evaSpread < 0 ? `${Math.abs(evaSpread).toFixed(1)} puan altında kalarak negatif ekonomik değer (sermaye erozyonu) üretmektedir` : `üzerinde kalıcı bir güvenlik marjı oluşturamamaktadır`}.`
-      : `Mevcut finansal veriler sermaye maliyeti üzerinde sürdürülebilir ekonomik değer üretimini teyit etmemektedir.`;
+      ? (evaSpread < 0
+          ? `Şirketin reel sermaye getirisi (ROIC: ${roicDisp}), reel sermaye maliyetinin (${waccDisp}) ${Math.abs(evaSpread).toFixed(1)} puan altında kalarak negatif ekonomik değer (sermaye erozyonu) üretmektedir.`
+          : `Şirket pozitif reel sermaye getirisi (${roicDisp} ROIC vs ${waccDisp} WACC) üretse de güncel piyasa fiyatlaması (${curPriceStr}) içsel adil değerin (${fvPriceStr}) üzerinde primli kalarak güvenlik marjını ortadan kaldırmaktadır.`)
+      : `Mevcut finansal veriler sermaye maliyeti üzerinde sürdürülebilir ekonomik değer üretimini veya yeterli güvenlik marjını teyit etmemektedir.`;
 
+    const almaIntroCause = isPositiveEva && upsidePct !== null && upsidePct < 0
+      ? 'piyasa fiyatının içsel adil değerin belirgin üzerinde primli seyretmesinden kaynaklanmaktadır.'
+      : 'hissenin yüzeysel çarpanlarından ziyade 4 boyutlu adli finansal stres testindeki kırılmalardan ve değerleme dengesizliğinden kaynaklanmaktadır.';
     whyActionParagraphs.push(
-      `${ticker} için modelimizin verdiği ALMA (Uzak Dur) kararı, hissenin yüzeysel çarpanlarından ziyade 4 boyutlu adli finansal stres testindeki yapısal kırılmalardan kaynaklanmaktadır. ${evaSentence}`
+      `${ticker} için modelimizin verdiği ALMA (Uzak Dur) kararı, ${almaIntroCause} ${evaSentence}`
     );
+
+    const almaCashBalanceClause = isStrongCashConv
+      ? `İşletme nakit üretimi (${cashConvDisp} nakit dönüşümü${hasFcfData && fcf > 0 ? ', pozitif serbest nakit akışı' : ''}) olumlu olsa da${isHighLeverage && netDebtToEbitda !== null ? ` ${netDebtToEbitda.toFixed(2)}x Net Borç/FAVÖK kaldıracı,` : ''} ${ebitdaMargin !== null ? `${ebMDisp} FAVÖK / ` : ''}${netMargin !== null ? `${netMarginStr} net kâr marjı` : 'kârlılık'} dengesi`
+      : `Operasyonel marjlardaki tablo (${ebitdaMargin !== null ? `${ebMDisp} FAVÖK marjı` : 'FAVÖK Veri Yok'}, ${netMargin !== null ? `${netMarginStr} net marj` : 'Net Marj Veri Yok'}) ve ${isNetCash ? (hasFcfData && fcf > 0 ? 'düşük sermaye verimliliği' : 'zayıf serbest nakit üretimi') : netDebtToEbitda !== null ? `${netDebtToEbitda.toFixed(2)}x Net Borç/FAVÖK baskısı` : 'operasyonel nakit kırılganlığı'}`;
+    const almaValuationOutcome = upsidePct !== null && upsidePct < 0
+      ? `içsel adil değerin (${fvPriceStr}) güncel piyasa fiyatının (${curPriceStr}) ${fmtPct(Math.abs(upsidePct))} altında kalmasına yol açmaktadır.`
+      : `kağıt üzerindeki iskonto görünümünün (${fvPriceStr} vs ${curPriceStr}) temel sermaye verimliliğiyle desteklenmemesine yol açmaktadır.`;
+
     whyActionParagraphs.push(
       `${hasShadowHoldingRisk
         ? `Buna ek olarak, şirketin esas faaliyetlerinden ürettiği kaynağı çekirdek işine yatırmak yerine grup içi ilişkili taraflara veya uzun vadeli finansal yatırımlara yönlendirmesi (${input.capAllocAudit?.summaryTitle || 'Gölge Holdingleşme & Sermaye Tahsisi Riski'}), azınlık hissedarlar açısından nakit akışı görünürlüğünü zedelemektedir.`
         : isSupplierDebtDrivenOcf
         ? `Nakit akışı tablosunda pozitif görünen işletme nakdinin esas faaliyet kârından değil, tedarikçi borç vadelerinin uzatılmasından (işletme sermayesi borçlanmasından) kaynaklanması ve net zarar trendi, hisseyi klasik bir 'Değer Tuzağı' konumuna sokmaktadır.`
-        : `Operasyonel marjlardaki baskı (${ebitdaMargin !== null ? `${ebMDisp} FAVÖK marjı` : 'FAVÖK Veri Yok'}, ${netMargin !== null ? `${netMarginStr} net marj` : 'Net Marj Veri Yok'}) ve ${isNetCash ? 'zayıf serbest nakit üretimi' : netDebtToEbitda !== null ? `${netDebtToEbitda.toFixed(2)}x Net Borç/FAVÖK baskısı` : 'operasyonel nakit kırılganlığı'}, içsel adil değerin (${fvPriceStr}) piyasa fiyatının (${curPriceStr}) altında veya güvensiz bölgede kalmasına yol açmaktadır.`}`
+        : `${almaCashBalanceClause}, ${almaValuationOutcome}`}`
     );
   } else {
     if (isTfrs10) {
@@ -433,18 +483,22 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
       );
     } else if (upsidePct !== null && upsidePct >= 15) {
       const discText = discountPctNum !== null ? fmtPct(discountPctNum, 0) : fmtPct(upsidePct, 0);
+      const notrNeedDetail = isStrongCashConv
+        ? `nakit dönüşümü güçlü (${cashConvDisp}) olmasına karşın kâğıt üzerindeki iskontonun sermaye getirisinde (${roic !== null ? `ROIC: ${roicDisp}` : 'sermaye getirisi'}) ve operasyonel marj dengesinde yeni çeyrek teyitlerine ihtiyaç duymasından kaynaklanmaktadır.`
+        : `kâğıt üzerindeki iskontonun sermaye getirisinde (${roic !== null ? `ROIC: ${roicDisp}` : 'sermaye getirisi'}), serbest nakit akışı dönüşümünde (${cashConvDisp}) ve bilanço dinamiklerinde yeni çeyrek teyitlerine ihtiyaç duymasından kaynaklanmaktadır.`;
+      const notrSecondPara = isStrongCashConv
+        ? `Kriterler harmanlandığında; derin iskontoya ve güçlü nakit üretimine (${cashConvDisp}) rağmen sermaye koruma disiplini önceliklendirilmiştir. Şirketin adil değerine doğru kalıcı bir yeniden değerleme başlatabilmesi için reel sermaye getirisinin (${roicDisp} ROIC) sermaye maliyetinin (${waccDisp}) üzerine çıkması ve net marjın güçlenmesi beklenmektedir.`
+        : `Kriterler harmanlandığında; derin iskontoya rağmen sermaye koruma disiplini önceliklendirilmiştir. Şirketin adil değerine doğru kalıcı bir yeniden değerleme başlatabilmesi için yalnızca ucuz çarpanlar yetersiz olup; nakit tahsilat kabiliyetinin güçlenmesi ve kârın operasyonel serbest nakde dönüştüğünün teyit edilmesi beklenmektedir.`;
       whyActionParagraphs.push(
-        `${ticker}, ${sectorName} sektöründe ${ebitdaMargin !== null ? `${ebMDisp} FAVÖK marjı ve ` : ''}hesaplanan ${fvPriceStr} adil değerimiz ile güncel ${curPriceStr} fiyat seviyesine kıyasla kağıt üzerinde ${fmtPct(upsidePct)} yükseliş potansiyeli (${discText} iskonto) sunmaktadır. Ancak modelimizin agresif bir 'AL' yerine 'NÖTR (Temkinli İzleme)' duruşu benimsemesi; kâğıt üzerindeki iskontonun sermaye getirisinde (${roic !== null ? `ROIC: ${roicDisp}` : 'sermaye getirisi'}), serbest nakit akışı dönüşümünde (${cashConvDisp}) ve bilanço dinamiklerinde yeni çeyrek teyitlerine ihtiyaç duymasından kaynaklanmaktadır.`
+        `${ticker}, ${sectorName} sektöründe ${ebitdaMargin !== null ? `${ebMDisp} FAVÖK marjı ve ` : ''}hesaplanan ${fvPriceStr} adil değerimiz ile güncel ${curPriceStr} fiyat seviyesine kıyasla kağıt üzerinde ${fmtPct(upsidePct)} yükseliş potansiyeli (${discText} iskonto) sunmaktadır. Ancak modelimizin agresif bir 'AL' yerine 'NÖTR (Temkinli İzleme)' duruşu benimsemesi; ${notrNeedDetail}`
       );
-      whyActionParagraphs.push(
-        `Kriterler harmanlandığında; derin iskontoya rağmen sermaye koruma disiplini önceliklendirilmiştir. Şirketin adil değerine doğru kalıcı bir yeniden değerleme başlatabilmesi için yalnızca ucuz çarpanlar yetersiz olup; nakit tahsilat kabiliyetinin güçlenmesi ve kârın operasyonel serbest nakde dönüştüğünün teyit edilmesi beklenmektedir.`
-      );
+      whyActionParagraphs.push(notrSecondPara);
     } else {
       whyActionParagraphs.push(
         `${ticker}, ${sectorName} sektöründe ${ebitdaMargin !== null ? `${ebMDisp} FAVÖK marjı ve ` : ''}${roic !== null ? `${roicDisp} Reel ROIC ile` : 'mevcut finansal görünümüyle'} faaliyet göstermesine karşın, mevcut ${curPriceStr} piyasa fiyatı ile ${fvPriceStr} içsel adil değerimiz arasındaki makas (${fmtPct(upsidePct, 1, true)}), yüksek enflasyon ve faiz ortamında talep ettiğimiz asgari güvenlik marjı eşiğini henüz tam olarak aşamamaktadır.`
       );
       whyActionParagraphs.push(
-        `Kriterler harmanlandığında; şirketin ${isPositiveEva ? 'pozitif EVA üretimi ve operasyonel duruşu olumlu olmakla birlikte' : 'sermaye maliyeti baskısı ve marj dengesi gözetildiğinde'}, agresif alım için ya çarpanlarda geri çekilme (daha derin iskonto) ya da serbest nakit akışı dönüşümünde (${cashConvDisp}) ve çeyreklik marjlarda yukarı yönlü bir kırılım beklenmelidir.`
+        `Kriterler harmanlandığında; şirketin ${isPositiveEva ? 'pozitif EVA üretimi ve operasyonel duruşu olumlu olmakla birlikte' : 'sermaye maliyeti baskısı ve marj dengesi gözetildiğinde'}, agresif alım için ya çarpanlarda geri çekilme (daha derin iskonto) ya da ${isStrongCashConv ? 'çeyreklik marjlarda ve kâr ivmesinde' : `serbest nakit akışı dönüşümünde (${cashConvDisp}) ve çeyreklik marjlarda`} yukarı yönlü bir kırılım beklenmelidir.`
       );
     }
   }
@@ -504,21 +558,31 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
       opportunitySourceNarrative = `Piyasa, şirketin geçmiş çeyreklerdeki baz etkisini ileriye doğrusal olarak taşırken; şirketin maliyet optimizasyonu, ${ebitdaMargin !== null ? `${ebMDisp} FAVÖK marjı disiplini` : 'marj yönetimi'} ve ${growthLabel} iskonto etmektedir. ${evaClosingSentence}`;
     }
   } else if (decisionMode === 'ALMA') {
+    const isOvervaluedAlma = upsidePct !== null && upsidePct < 0;
     opportunityMechanismTag = hasShadowHoldingRisk
       ? 'GÖLGE HOLDİNGLEŞME & SERMAYE TAHSİSİ RİSKİ'
       : isSupplierDebtDrivenOcf
       ? 'TEDARİKÇİ BORCUYLA FİNANSE EDİLEN OPTİK NAKİT TUZAĞI'
+      : isOvervaluedAlma && isPositiveEva
+      ? 'PRİMLİ FİYATLAMA & DÜŞÜK GÜVENLİK MARJI'
+      : isOvervaluedAlma
+      ? 'PRİMLİ FİYATLAMA & NEGATİF EVA RİSKİ'
       : 'NEGATİF EVA & SERMAYE EROZYONU RİSKİ';
-    const capitalErosionClause = (wacc !== null && roic !== null)
-      ? `şirketin sermaye maliyetinin (${waccDisp}) altında getiri (${roicDisp} ROIC) üreterek her çeyrek reel özkaynak erozyonu yaşadığını`
-      : `şirketin sermaye maliyetinin altında getiri ve zayıf nakit kalitesiyle özkaynak erozyonu yaşadığını`;
-    opportunitySourceNarrative = `Bireysel yatırımcılar çoğu zaman hissenin zirvesinden düşmüş olmasına veya tek bir çarpanın (örneğin PD/DD'nin) düşük görünmesine bakarak burada bir 'fırsat' olduğunu düşünebilir. Ancak adli denetimimiz, ${
+    const capitalErosionClause = (wacc !== null && roic !== null && !isPositiveEva)
+      ? `şirketin sermaye maliyetinin (${waccDisp}) altında getiri (${roicDisp} ROIC) üreterek reel sermaye verimliliğinde baskı yaşadığını`
+      : isOvervaluedAlma
+      ? `güncel ${curPriceStr} fiyat seviyesinin ${fvPriceStr} içsel adil değerimizin ${fmtPct(Math.abs(upsidePct!))} üzerinde primli seyrettiğini`
+      : `şirketin sermaye verimliliği ve kârlılık profilinin mevcut değerleme için yeterli güvenlik marjı sunmadığını`;
+    const cashClosingNote = isStrongCashConv
+      ? `İşletme nakit üretimi (${cashConvDisp}) güçlü kalsa da, ${isOvervaluedAlma ? 'primli fiyatlama ve sermaye maliyeti dengesi' : 'sermaye maliyetinin altındaki getiri'} yeni pozisyon için asgari güvenlik marjını karşılamamaktadır.`
+      : `Kalite ve nakit doğrulaması olmayan ucuzluk bir fırsat değil, değer tuzağıdır.`;
+    opportunitySourceNarrative = `Bireysel yatırımcılar çoğu zaman hissenin geçmiş fiyat hareketine veya tek bir çarpana bakarak burada bir 'fırsat' olduğunu düşünebilir. Ancak adli denetimimiz, ${
       hasShadowHoldingRisk
         ? `şirketin kasasındaki nakdin çekirdek operasyona değil grup içi/finansal yatırımlara kaydırıldığını ve ana işkolunun nakit dönüşümünün zayıfladığını`
         : isSupplierDebtDrivenOcf
         ? `raporlanan işletme nakdinin operasyonel kârdan değil, ödenmeyen tedarikçi borçlarından (ticari borç artışından) geldiğini ve şirketin net zararda olduğunu`
         : capitalErosionClause
-    } ortaya koymaktadır. Kalite ve nakit doğrulaması olmayan ucuzluk bir fırsat değil, değer tuzağıdır.`;
+    } ortaya koymaktadır. ${cashClosingNote}`;
   } else {
     if (isTfrs10) {
       opportunityMechanismTag = 'TFRS 10 NET AKTİF DEĞER & İŞTİRAK ÇIKIŞ OPSİYONU';
@@ -526,7 +590,9 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
     } else if (upsidePct !== null && upsidePct >= 15) {
       const discText = discountPctNum !== null ? fmtPct(discountPctNum, 0) : fmtPct(upsidePct, 0);
       opportunityMechanismTag = 'YÜKSEK İSKONTOYA RAĞMEN FİNANSAL TEYİT BEKLENTİSİ';
-      opportunitySourceNarrative = `Piyasa şu an ${ticker} hissesini ${curPriceStr} seviyesinde hesaplanan ${fvPriceStr} adil değerine göre ${discText} gibi derin bir iskontoyla fiyatlamaktadır. Ancak modelimizin temkinli bekle-gör (NÖTR) tutumu alım için hisse fiyatının daha da düşmesini değil; kâğıt üzerinde görünen operasyonel kârlılığın (${ebMDisp} FAVÖK marjı) serbest nakit akışına dönüştüğünün ve işletme sermayesi/tahsilat döngüsünün çeyreklik bilançolarda kanıtlanmasını beklemektedir. Bu teyitler gerçekleştiğinde iskonto makasının hızla kapanması ana getiri katalizörü olacaktır.`;
+      opportunitySourceNarrative = isStrongCashConv
+        ? `Piyasa şu an ${ticker} hissesini ${curPriceStr} seviyesinde hesaplanan ${fvPriceStr} adil değerine göre ${discText} iskontoyla fiyatlamaktadır. Şirketin nakit dönüşümü (${cashConvDisp}) güçlü olmakla birlikte modelimizin temkinli bekle-gör (NÖTR) tutumu; reel sermaye getirisinin (${roicDisp} ROIC) sermaye maliyetini (${waccDisp}) aşmasının ve net marj toparlanmasının çeyreklik bilançolarda teyit edilmesini beklemektedir.`
+        : `Piyasa şu an ${ticker} hissesini ${curPriceStr} seviyesinde hesaplanan ${fvPriceStr} adil değerine göre ${discText} gibi derin bir iskontoyla fiyatlamaktadır. Ancak modelimizin temkinli bekle-gör (NÖTR) tutumu alım için hisse fiyatının daha da düşmesini değil; kâğıt üzerinde görünen operasyonel kârlılığın (${ebMDisp} FAVÖK marjı) serbest nakit akışına dönüştüğünün ve işletme sermayesi/tahsilat döngüsünün çeyreklik bilançolarda kanıtlanmasını beklemektedir. Bu teyitler gerçekleştiğinde iskonto makasının hızla kapanması ana getiri katalizörü olacaktır.`;
     } else {
       const targetDiscountPrice = fairValueNum !== null && fairValueNum > 0 ? Number((fairValueNum * 0.80).toFixed(2)) : null;
       const priceDropNeeded = currentPriceNum !== null && targetDiscountPrice !== null && currentPriceNum > targetDiscountPrice;
@@ -821,11 +887,15 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
         ? `Üretilen nakdin çekirdek faaliyet dışı finansal yatırımlara / grup içi alacaklara yönelmesi sermaye tahsisi riski yaratmaktadır.`
         : cashGood
         ? `${cashConvDisp} nakit dönüşümü ve ${isNetCash ? 'Net Nakit bilançosu' : `${nbDisp} düşük borçluluk`} faiz şoklarına tam koruma sağlamaktadır.`
+        : isStrongCashConv
+        ? `İşletme nakit dönüşümü güçlü (${cashConvDisp}) olmakla birlikte bilanço kaldıracı (${nbDisp}) yakından izlenmelidir.`
         : `İşletme sermayesi ihtiyacı ve yatırım harcamaları nedeniyle serbest nakit akışı dönüşümü (${cashConvDisp}) yakından izlenmelidir.`,
       narrative: hasShadowHoldingRisk
         ? `Şirketin nakit kaynaklarının önemli bir kısmının ana faaliyet dışı finansal yatırımlara / grup içi alacaklara yönelmesi nedeniyle sermaye tahsisi kalitesi ihtiyatlı izlenmelidir.`
         : cashGood
         ? `Operasyonel kârın güçlü biçimde kasaya nakit olarak girmesi ve ${isNetCash ? 'Net Nakit kalkanı' : 'düşük borçluluk oranı'}, şirketi makro faiz şoklarına karşı tam korumalı kılmaktadır.`
+        : isStrongCashConv
+        ? `Operasyonel kâr güçlü biçimde sıcak işletme nakdine (${cashConvDisp}) dönüşmekte olup, bilanço tarafındaki finansal kaldıraç (${nbDisp}) yüksek faiz ortamında yakından takip edilmelidir.`
         : `İşletme sermayesi döngüsü (alacak ve stok finansmanı) veya yatırım harcamaları nakit üretimini baskılamakta olup, serbest nakit akışı dönüşümü yakından takip edilmelidir.`,
       evidenceItems: [
         {

@@ -303,4 +303,71 @@ Hesaplanan **268,48 TL** adil değer, güncel **100,00 TL** piyasa fiyatına gö
     assert.ok(bankMd.includes('Kaldıraç Oranı (Toplam Borç / Toplam Varlıklar)'), 'Must use Total Assets denominator label');
     assert.ok(bankMd.includes('güncel fiyat veya doğrulanmış pay adedi verisi eksiktir'), 'Must not invent 100M lots or 100 TL price');
   });
+
+  it('8. synthesizeInvestmentThesis must never contradict strong OCF, expanding margins, positive EVA, or overvalued pricing (BRISA / MGROS regression)', () => {
+    // A. BRISA: ALMA (primli -25.2%, negatif EVA -4.8p) AMA nakit dönüşümü %627 güçlü ve FAVÖK marjı %14.1 -> %17.1 genişlemiş
+    const brisa = synthesizeInvestmentThesis({
+      ticker: 'BRISA',
+      decision: 'ALMA',
+      currentSector: 'INDUSTRIAL',
+      officialSectorName: 'Otomotiv Lastiği',
+      currentPrice: 70.75,
+      fairValue: 52.92,
+      discountPct: -25.2,
+      latestData: {
+        revenue: 38_741_029_000,
+        gross_profit: 9_375_000_000,
+        ebitda: 6_606_038_000,
+        ebitda_margin: 17.1,
+        net_income: 800_643_000,
+        net_margin: 2.1,
+        operating_cash_flow: 5_023_150_000,
+        capex: 1_513_334_000,
+        free_cash_flow: 3_509_816_000,
+        working_capital_change: -1_819_858_000,
+        net_debt: 7_040_457_000,
+      },
+      chartData: [
+        { period: '2025/09', ebitda_margin: 14.1 },
+        { period: '2026/09', ebitda_margin: 17.1 },
+      ],
+      roic: 10.2,
+      wacc: 15.0,
+      evaSpread: -4.8,
+    });
+    const brisaProse = [brisa.headline, ...brisa.whyActionParagraphs, brisa.opportunitySourceNarrative].join(' ');
+    assert.ok(brisa.standoutHighlights[1].title.includes('Güçlü İşletme Nakit Üretimi'));
+    assert.ok(!/zayıf nakit dönüşümü|zayıf serbest nakit/i.test(brisaProse), `BRISA 627% OCF must not say weak cash: ${brisaProse}`);
+    assert.ok(!/daralan operasyonel marjlar/i.test(brisa.headline), `BRISA expanding EBITDA margin must not say contracting margins: ${brisa.headline}`);
+    assert.ok(!/iskonto görünümünün/i.test(brisa.headline), `BRISA -25.2% overvalued must not say discount appearance: ${brisa.headline}`);
+    assert.ok(/primli fiyatlama/i.test(brisa.headline));
+
+    // B. MGROS: NÖTR (negatif EVA -10.5p, yüksek iskonto +119%), nakit dönüşümü %620 güçlü
+    const mgros = synthesizeInvestmentThesis({
+      ticker: 'MGROS',
+      decision: 'NÖTR',
+      currentSector: 'RETAIL',
+      officialSectorName: 'Gıda & Ticaret Perakende',
+      currentPrice: 410.25,
+      fairValue: 899.81,
+      discountPct: 119.3,
+      latestData: {
+        revenue: 398_013_958_000,
+        ebitda: 23_485_748_000,
+        ebitda_margin: 5.9,
+        net_income: 4_593_208_000,
+        net_margin: 1.2,
+        operating_cash_flow: 28_461_368_000,
+        working_capital_change: 685_490_000,
+        net_debt: 3_904_974_000,
+      },
+      roic: 6.3,
+      wacc: 16.8,
+      evaSpread: -10.5,
+    });
+    const mgrosProse = [mgros.headline, ...mgros.whyActionParagraphs, mgros.opportunitySourceNarrative].join(' ');
+    assert.ok(mgros.standoutHighlights[1].title.includes('Güçlü İşletme Nakit Üretimi'));
+    assert.ok(!/serbest nakde dönüştüğünün teyit|nakit dönüşüm ivmesi teyit/i.test(mgrosProse), `MGROS 620% OCF must not say waiting for cash conversion: ${mgrosProse}`);
+    assert.ok(/ROIC/i.test(mgros.headline));
+  });
 });
