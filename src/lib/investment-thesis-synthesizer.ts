@@ -456,7 +456,7 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
 
     const almaIntroCause = isPositiveEva && upsidePct !== null && upsidePct < 0
       ? 'piyasa fiyatının içsel adil değerin belirgin üzerinde primli seyretmesinden kaynaklanmaktadır.'
-      : 'hissenin yüzeysel çarpanlarından ziyade 4 boyutlu adli finansal stres testindeki kırılmalardan ve değerleme dengesizliğinden kaynaklanmaktadır.';
+      : 'hissenin yüzeysel çarpanlarından ziyade temel finansal göstergelerdeki zayıflamalardan ve değerleme dengesizliğinden kaynaklanmaktadır.';
     whyActionParagraphs.push(
       `${ticker} için modelimizin verdiği ALMA (Uzak Dur) kararı, ${almaIntroCause} ${evaSentence}`
     );

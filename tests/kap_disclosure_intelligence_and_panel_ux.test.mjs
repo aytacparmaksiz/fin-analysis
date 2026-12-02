@@ -224,7 +224,7 @@ describe('KAP Disclosure Intelligence & Redesigned Panel UI/UX Verification Suit
     for (const marker of ['Canlı KAP &amp; Portföy Bildirimleri', 'fv-compare-tray', 'fv-compare-modal', 'toggleCompareTicker', 'TARANAN ŞİRKET', 'ORTALAMA POTANSİYEL']) {
       assert.ok(pageSrc.includes(marker), `page.tsx missing Paket 1/3 marker: ${marker}`);
     }
-    for (const marker of ['fv-sticky-context-bar', 'fv-forensic-4pillar', '4 Boyutlu Adli Denetim Özeti', 'fv-whatif-simulator', 'simWaccDelta', 'simMarginDelta', 'simGrowthDelta']) {
+    for (const marker of ['fv-sticky-context-bar', 'fv-forensic-4pillar', 'Temel Finansal Özet']) {
       assert.ok(simplySrc.includes(marker), `simply-view.tsx missing Paket 2 marker: ${marker}`);
     }
     for (const marker of ['topAlSeeds', 'latestUniqueReports']) {

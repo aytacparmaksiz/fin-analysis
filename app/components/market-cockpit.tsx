@@ -512,12 +512,15 @@ export default function MarketCockpit({
                 { symbol: 'XU100', label: 'XU100', price: 0, changePct: 0, decimals: 2 },
                 { symbol: 'XU030', label: 'XU030', price: 0, changePct: 0, decimals: 2 },
                 { symbol: 'USDTRY', label: 'USDTRY', price: 0, changePct: 0, decimals: 4 },
-                { symbol: 'EURTRY', label: 'EURTRY', price: 0, changePct: 0, decimals: 4 }
+                { symbol: 'EURTRY', label: 'EURTRY', price: 0, changePct: 0, decimals: 4 },
+                { symbol: 'XAU', label: 'XAU', price: 0, changePct: 0, decimals: 2 },
+                { symbol: 'XAG', label: 'XAG', price: 0, changePct: 0, decimals: 2 }
               ]
           ).map((idx) => {
             const hasChg = typeof idx.changePct === 'number' && Number.isFinite(idx.changePct);
             const hasPrice = typeof idx.price === 'number' && Number.isFinite(idx.price) && idx.price > 0;
             const isUp = (hasChg ? idx.changePct : 0) >= 0;
+            const isUsdCommodity = idx.symbol === 'XAU' || idx.symbol === 'XAG';
             return (
               <div key={idx.symbol} className="flex items-baseline gap-2">
                 <div>
@@ -525,10 +528,10 @@ export default function MarketCockpit({
                   <div className="flex items-center gap-1.5">
                     <span className="text-sm font-mono font-semibold text-white">
                       {hasPrice
-                        ? idx.price.toLocaleString('tr-TR', {
+                        ? `${isUsdCommodity ? '$' : ''}${idx.price.toLocaleString('tr-TR', {
                             minimumFractionDigits: idx.decimals,
                             maximumFractionDigits: idx.decimals
-                          })
+                          })}`
                         : '—'}
                     </span>
                     {hasPrice && hasChg && (

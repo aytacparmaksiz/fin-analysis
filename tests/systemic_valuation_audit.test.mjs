@@ -1575,7 +1575,7 @@ describe('Systemic Valuation & Decision Harmonization Audit Suite', () => {
     const combinedRx = eval(combinedRxMatch[1]);
     const tokenize = (s) => [...s.matchAll(combinedRx)].map(x => ({
       full: x[0],
-      type: x[1] ? 'eval' : x[2] ? 'ret' : x[3] ? 'curr' : x[4] ? 'xref' : 'metric'
+      type: x[1] ? 'eval' : x[2] ? 'metric' : x[3] ? 'ret' : x[4] ? 'curr' : x[5] ? 'xref' : 'metric'
     }));
 
     assert.deepEqual(tokenize('Piyasa Değeri: 21.330.000.000 TL'), [{ full: '21.330.000.000 TL', type: 'curr' }], 'Multi-dot currency must match in full');
@@ -1590,6 +1590,7 @@ describe('Systemic Valuation & Decision Harmonization Audit Suite', () => {
       { full: '120 TL', type: 'curr' },
       { full: '%4-6', type: 'metric' }
     ], 'Slash-separated currencies and percentage ranges must tokenize cleanly');
+    assert.deepEqual(tokenize('şirketin %20 - %25 asgari güvenlik marjı'), [{ full: '%20 - %25', type: 'metric' }], 'Percentage range %20 - %25 must tokenize as single metric, never negative -%25');
 
     for (const xrefTerm of [
       'Net İşletme Nakit Akışı',

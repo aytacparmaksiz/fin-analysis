@@ -715,7 +715,7 @@ export function buildForensicPortfolioPlan(
 
     if (filterReasons.length > 0) {
       cand.tier = 'TIER_3_FILTERED';
-      cand.roleSummary = cand.hasForensicFailure ? 'Adli Stres Filtresine Takıldı' : 'Risksiz Faiz Eşiği Altında';
+      cand.roleSummary = cand.hasForensicFailure ? 'Finansal Kalite Filtresine Takıldı' : 'Risksiz Faiz Eşiği Altında';
       tier3FilteredAl.push(cand);
       continue;
     }
@@ -1099,7 +1099,7 @@ export function buildForensicPortfolioPlan(
       outReason = 'Değer tuzağı bayrağı aktif (Operasyonel/Nakit kalitesi bozulması)';
       severity = 'HIGH';
     } else if (cand.tier === 'TIER_3_FILTERED' && cand.hasForensicFailure) {
-      outReason = cand.filterReasons[0] || '4 Boyutlu Adli Stres filtresinden düştü';
+      outReason = cand.filterReasons[0] || 'Finansal kalite filtresinden düştü';
       severity = 'HIGH';
     } else if (cand.upsidePct < config.rotationTakeProfitUpsideThresholdPct) {
       if (cand.upsidePct <= 0) {

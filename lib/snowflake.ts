@@ -1130,6 +1130,15 @@ export function computeSnowflakeAnalysis(params: {
   if (currentRoe >= 25.0) {
     rewards.push(`Yüksek Özsermaye Kârlılığı: Şirket %${currentRoe.toFixed(1)} ROE ile özkaynaklarını yüksek verimle çalıştırmaktadır.`);
   }
+  if (netIncome > 0 && ocf >= netIncome * 0.85) {
+    rewards.push(`Güçlü Nakit Dönüşümü: İşletme nakit akışı, net dönem kârının %${((ocf / netIncome) * 100).toFixed(0)}'ine ulaşarak kâr kalitesini teyit etmektedir.`);
+  }
+  if (fcf > 0 && !isFinancial) {
+    rewards.push(`Pozitif Serbest Nakit Akışı: Yatırım harcamaları sonrasında ${formatCurrency(fcf)} serbest nakit fazlası üretmektedir.`);
+  }
+  if (effectiveRevGrowth >= 15.0) {
+    rewards.push(`Güçlü Gelir Büyümesi: Yıllık satış gelirleri +%${effectiveRevGrowth.toFixed(1)} oranında genişleme kaydetmiştir.`);
+  }
   if (netDebt <= 0 && !isFinancial) {
     rewards.push('Net Nakit Pozisyonu: Kasadaki nakit ve benzerleri toplam finansal borçları aşmakta olup bilanço borç riski taşımamaktadır.');
   }
@@ -1143,22 +1152,56 @@ export function computeSnowflakeAnalysis(params: {
   if (evaSpread < -1.0) {
     risks.push(`Sermaye Değer Yıkımı: Yatırılan sermaye getirisi (%${roic.toFixed(1)}) sermaye maliyetinin gerisinde kalarak değer erozyonuna işaret etmektedir.`);
   }
+  if (netIncome > 0 && ocf < netIncome * 0.5) {
+    risks.push(`Zayıf Nakit Dönüşümü: İşletme nakit akışı, net kârın yalnızca %${Math.max(0, (ocf / netIncome) * 100).toFixed(0)}'ini nakde çevirebilmektedir.`);
+  }
+  if (fcf < 0 && !isFinancial) {
+    risks.push(`Negatif Serbest Nakit Akışı: Yatırım harcamaları sonrası ${formatCurrency(fcf)} serbest nakit açığı oluşmuştur.`);
+  }
+  if (effectiveRevGrowth <= -5.0 || effectiveProfitGrowth <= -10.0) {
+    risks.push(
+      effectiveProfitGrowth <= -10.0
+        ? `Kâr Daralması: Net kâr yıllık bazda -%${Math.abs(effectiveProfitGrowth).toFixed(1)} oranında gerileme göstermiştir.`
+        : `Hasılat Daralması: Satış gelirleri yıllık bazda -%${Math.abs(effectiveRevGrowth).toFixed(1)} oranında daralmıştır.`
+    );
+  }
   if (!isFinancial && ndRatio > maxControlledNd) {
     risks.push(`Yüksek Borçluluk Baskısı: Net Borç / FAVÖK çarpanı (${ndRatio.toFixed(1)}x) emniyet sınırının (${maxControlledNd.toFixed(1)}x) üzerindedir.`);
   }
   if (currentRatio < minCurrentRatio && !isFinancial) {
     risks.push(`Düşük Likidite: Cari oran (${currentRatio.toFixed(2)}x) ${minCurrentRatio.toFixed(2)} seviyesinin altında olup işletme sermayesi takibi gerektirir.`);
   }
+  if (pe != null && pe > 0 && sectorPe > 0 && pe > sectorPe * 1.3) {
+    risks.push(`Yüksek Çarpan Primi: F/K çarpanı (${pe.toFixed(1)}x), sektör medyanının (${sectorPe.toFixed(1)}x) %${(((pe - sectorPe) / sectorPe) * 100).toFixed(0)} üzerinde fiyatlanmaktadır.`);
+  }
   if (pe != null && pe <= 0) {
     risks.push('Dönemsel Zarar: Şirket son finansal tablosunda net dönem zararı açıklamıştır.');
   }
 
-  // Minimum 1 Güçlü Yön ve 1 Risk
+  const allSnowflakeChecks = [...valueChecks, ...futureChecks, ...pastChecks, ...healthChecks, ...dividendChecks];
+  if (rewards.length < 2) {
+    for (const c of allSnowflakeChecks) {
+      if (rewards.length >= 3) break;
+      if (c.passed && c.detail && !rewards.some(r => r.includes(c.title))) {
+        rewards.push(`${c.title}: ${c.detail}`);
+      }
+    }
+  }
+  if (risks.length < 2) {
+    for (const c of allSnowflakeChecks) {
+      if (risks.length >= 3) break;
+      if (!c.passed && c.detail && !risks.some(r => r.includes(c.title))) {
+        risks.push(`${c.title}: ${c.detail}`);
+      }
+    }
+  }
+
+  // Son güvenlik yedeği (yalnızca tüm kontroller boşsa)
   if (rewards.length === 0) {
-    rewards.push(`Sektörel Varlık: ${getCompanySectorDisplayName(params.ticker, sector)} sektöründe kurumsal operasyonlarını sürdürmektedir.`);
+    rewards.push(`${getCompanySectorDisplayName(params.ticker, sector)} sektöründe güncel bilanço verileriyle takip edilmektedir (Toplam Skor: ${totalScore}/30).`);
   }
   if (risks.length === 0) {
-    risks.push('Makroekonomik faiz oynaklığı ve genel hisse senedi piyasası riskleri izlenmelidir.');
+    risks.push(`${getCompanySectorDisplayName(params.ticker, sector)} sektöründe marj ve nakit akışı sürdürülebilirliği izlenmelidir.`);
   }
 
   const enrichCheck = (c: SnowflakeCheck): SnowflakeCheck => ({

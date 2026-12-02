@@ -188,8 +188,7 @@ export default function SnowflakeRadar({
     <div className={`relative flex items-center justify-center select-none ${className}`}>
       <svg
         viewBox="0 0 280 280"
-        width={size}
-        height={size}
+        style={{ width: '100%', maxWidth: typeof size === 'number' ? `${size}px` : size, height: 'auto' }}
         className="overflow-visible"
       >
         <defs>

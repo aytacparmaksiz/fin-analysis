@@ -8802,7 +8802,7 @@ export default function ValuationTerminal({
                 </div>
 
                 {/* GÖRSEL STRATEJİ TEMA KARTLARI IZGARASI (Simetrik 4x2 Kurumsal Düzen) */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                   {/* TÜMÜ Strateji Kartı */}
                   {(() => {
                     const allAlCount = deduplicatedForThemes.filter(r => (r.decision || '').trim().toUpperCase() === 'AL').length;
@@ -8811,40 +8811,47 @@ export default function ValuationTerminal({
                       <button
                         type="button"
                         onClick={() => setSelectedThemeFilters([])}
-                        className={`fv-card fv-card-amber relative overflow-hidden text-left p-4 pt-5 rounded-2xl border cursor-pointer flex flex-col justify-between gap-3 ${
+                        className={`group fv-card fv-card-amber relative overflow-hidden text-left p-4 rounded-2xl border cursor-pointer flex flex-col justify-between gap-3.5 transition-all ${
                           isAllSelected
-                            ? 'bg-[#f5c242]/12 border-[#f5c242]/75 ring-1 ring-[#f5c242]/35'
-                            : 'bg-[#151821] border-[#262c38] hover:bg-[#1a1f2b]'
+                            ? 'bg-gradient-to-b from-[#f5c242]/16 to-[#151821] border-[#f5c242]/75 ring-1 ring-[#f5c242]/35 shadow-lg'
+                            : 'bg-[#151821] border-[#262c38] hover:border-[#374155] hover:bg-[#191e29]'
                         }`}
                       >
-                        <div className="absolute top-0 inset-x-0 h-1 bg-gradient-to-r from-[#f5c242] via-amber-300 to-yellow-400" />
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${
-                            isAllSelected
-                              ? 'bg-[#f5c242] text-slate-950 border-[#f5c242]'
-                              : 'bg-[#101319] text-[#f5c242] border-[#262c38]'
-                          }`}>
-                            <Sparkles className="w-4 h-4" />
-                          </span>
-                          <span className={`text-2xl font-black font-mono tracking-tight ${isAllSelected ? 'text-[#f5c242]' : 'text-white'}`}>
+                        <div className="absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r from-[#f5c242] via-amber-300 to-yellow-400" />
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                              isAllSelected
+                                ? 'bg-[#f5c242] text-slate-950 border-[#f5c242]'
+                                : 'bg-[#101319] text-[#f5c242] border-[#262c38]'
+                            }`}>
+                              <Sparkles className="w-4 h-4" />
+                            </span>
+                            <div className="min-w-0">
+                              <div className={`text-sm font-bold font-sans truncate ${isAllSelected ? 'text-[#f5c242]' : 'text-white'}`}>
+                                TÜMÜ
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-400">
+                                Tüm Evren
+                              </div>
+                            </div>
+                          </div>
+                          <span className={`text-2xl font-black font-mono tracking-tight shrink-0 ${isAllSelected ? 'text-[#f5c242]' : 'text-white'}`}>
                             {deduplicatedForThemes.length}
                           </span>
                         </div>
-                        <div className="space-y-0.5">
-                          <div className={`text-sm font-bold font-sans ${isAllSelected ? 'text-[#f5c242]' : 'text-white'}`}>
-                            TÜMÜ
-                          </div>
-                          <div className="text-[11.5px] text-slate-400 leading-snug line-clamp-2">
-                            Tüm analiz evreni
-                          </div>
-                        </div>
-                        <div className="space-y-1.5 pt-1 border-t border-[#232834]/70">
-                          <div className="h-1.5 w-full rounded-full bg-[#101319] overflow-hidden">
+                        <p className="text-xs text-slate-300/90 leading-relaxed line-clamp-2">
+                          Kayıtlı tüm şirketleri tek ekranda filtrele ve karşılaştır.
+                        </p>
+                        <div className="space-y-1.5 pt-2 border-t border-[#232834]/80">
+                          <div className="h-1.5 w-full rounded-full bg-[#0e1117] overflow-hidden">
                             <div className="h-full bg-[#f5c242] rounded-full" style={{ width: '100%' }} />
                           </div>
-                          <div className="flex items-center justify-between text-[10.5px] font-mono">
-                            <span className="text-slate-400">%100</span>
-                            <span className="text-emerald-400 font-bold">{allAlCount} AL</span>
+                          <div className="flex items-center justify-between text-[11px] font-mono">
+                            <span className="text-slate-400">Kapsam: %100</span>
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/12 text-emerald-400 font-bold border border-emerald-500/25">
+                              {allAlCount} AL
+                            </span>
                           </div>
                         </div>
                       </button>
@@ -8875,18 +8882,28 @@ export default function ValuationTerminal({
                           );
                         }}
                         title={`${theme.name} — ${theme.criteriaSummary}`}
-                        className={`fv-card ${vis.hoverCard} relative overflow-hidden text-left p-4 pt-5 rounded-2xl border cursor-pointer flex flex-col justify-between gap-3 ${
+                        className={`group fv-card ${vis.hoverCard} relative overflow-hidden text-left p-4 rounded-2xl border cursor-pointer flex flex-col justify-between gap-3.5 transition-all ${
                           isSelected
-                            ? vis.activeCard
-                            : 'bg-[#151821] border-[#262c38] hover:bg-[#1a1f2b]'
+                            ? `${vis.activeCard} shadow-lg`
+                            : 'bg-[#151821] border-[#262c38] hover:border-[#374155] hover:bg-[#191e29]'
                         }`}
                       >
-                        <div className={`absolute top-0 inset-x-0 h-1 bg-gradient-to-r ${vis.topAccent}`} />
-                        <div className="flex items-center justify-between gap-2">
-                          <span className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${vis.iconBox}`}>
-                            {renderThemeIcon(theme.iconTag, 'w-4 h-4')}
-                          </span>
-                          <div className="flex items-center gap-1.5">
+                        <div className={`absolute top-0 inset-x-0 h-0.5 bg-gradient-to-r ${vis.topAccent}`} />
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${vis.iconBox}`}>
+                              {renderThemeIcon(theme.iconTag, 'w-4 h-4')}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="text-sm font-bold text-white font-sans truncate">
+                                {theme.shortLabel}
+                              </div>
+                              <div className="text-[11px] font-mono text-slate-400 truncate">
+                                {vis.tagline}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
                             {isSelected && (
                               <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-sm">
                                 <Check className="w-3 h-3 stroke-[3]" />
@@ -8900,25 +8917,24 @@ export default function ValuationTerminal({
                           </div>
                         </div>
 
-                        <div className="space-y-0.5">
-                          <div className="text-sm font-bold text-white font-sans truncate">
-                            {theme.shortLabel}
-                          </div>
-                          <div className="text-[11.5px] text-slate-400 leading-snug line-clamp-2">
-                            {vis.tagline}
-                          </div>
-                        </div>
+                        <p className="text-xs text-slate-300/90 leading-relaxed line-clamp-2">
+                          {theme.criteriaSummary}
+                        </p>
 
-                        <div className="space-y-1.5 pt-1 border-t border-[#232834]/70">
-                          <div className="h-1.5 w-full rounded-full bg-[#101319] overflow-hidden">
+                        <div className="space-y-1.5 pt-2 border-t border-[#232834]/80">
+                          <div className="h-1.5 w-full rounded-full bg-[#0e1117] overflow-hidden">
                             <div
                               className={`h-full rounded-full transition-all duration-500 ${vis.barColor}`}
                               style={{ width: `${count > 0 ? Math.max(8, sharePct) : 0}%` }}
                             />
                           </div>
-                          <div className="flex items-center justify-between text-[10.5px] font-mono">
-                            <span className="text-slate-400">%{sharePct}</span>
-                            <span className={alInTheme > 0 ? 'text-emerald-400 font-bold' : 'text-slate-500'}>
+                          <div className="flex items-center justify-between text-[11px] font-mono">
+                            <span className="text-slate-400">Pay: %{sharePct}</span>
+                            <span className={`px-1.5 py-0.5 rounded border font-bold ${
+                              alInTheme > 0
+                                ? 'bg-emerald-500/12 text-emerald-400 border-emerald-500/25'
+                                : 'bg-slate-800/40 text-slate-500 border-slate-700/40'
+                            }`}>
                               {alInTheme} AL
                             </span>
                           </div>

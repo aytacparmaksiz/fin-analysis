@@ -360,16 +360,18 @@ export async function getMarketCockpitOverview(forceRefresh = false): Promise<Co
     return cachedOverview.data;
   }
 
-  const [xu100, xu030, usdtry, eurtry, scannerList, agenda] = await Promise.all([
+  const [xu100, xu030, usdtry, eurtry, xau, xag, scannerList, agenda] = await Promise.all([
     fetchYahooIndex('XU100.IS', 'XU100', 2),
     fetchYahooIndex('XU030.IS', 'XU030', 2),
     fetchYahooIndex('TRY=X', 'USDTRY', 4),
     fetchYahooIndex('EURTRY=X', 'EURTRY', 4),
+    fetchYahooIndex('GC=F', 'XAU', 2),
+    fetchYahooIndex('SI=F', 'XAG', 2),
     fetchTradingViewBistScanner(),
     fetchMacroEconomicAgenda()
   ]);
 
-  const indices = [xu100, xu030, usdtry, eurtry].filter((x): x is CockpitIndexQuote => x !== null);
+  const indices = [xu100, xu030, usdtry, eurtry, xau, xag].filter((x): x is CockpitIndexQuote => x !== null);
 
   const quotesMap: Record<string, CockpitStockSummary> = {};
   for (const s of scannerList) {

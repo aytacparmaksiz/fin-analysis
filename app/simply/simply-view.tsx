@@ -39,8 +39,6 @@ import {
   Scale,
   History,
   Coins,
-  RotateCcw,
-  SlidersHorizontal,
   ArrowUp
 } from 'lucide-react';
 import {
@@ -1058,9 +1056,7 @@ export default function SimplyView({
   const [showSnowflakeChecklist, setShowSnowflakeChecklist] = useState(false);
   const [selectedSnowflakeFilter, setSelectedSnowflakeFilter] = useState<'all' | 'value' | 'future' | 'past' | 'health' | 'dividend'>('all');
   const [selectedSector, setSelectedSector] = useState<SectorType | 'AUTO'>('AUTO');
-  const [simWaccDelta, setSimWaccDelta] = useState<number>(0);
-  const [simMarginDelta, setSimMarginDelta] = useState<number>(0);
-  const [simGrowthDelta, setSimGrowthDelta] = useState<number>(0);
+  const [activeInfoPopover, setActiveInfoPopover] = useState<'zscore' | 'wacc' | 'refinitiv' | null>(null);
 
   const handleSelectReport = useCallback((id: string) => {
     setSelectedSector('AUTO');
@@ -1068,9 +1064,7 @@ export default function SimplyView({
     setShowBrokerBreakdown(false);
     setShowSnowflakeChecklist(false);
     setSelectedSnowflakeFilter('all');
-    setSimWaccDelta(0);
-    setSimMarginDelta(0);
-    setSimGrowthDelta(0);
+    setActiveInfoPopover(null);
     if (onSelectReport) {
       onSelectReport(id);
     }
@@ -1127,9 +1121,6 @@ export default function SimplyView({
     setLiveMarketPrice(null);
     setLiveKapQualitativeAudit(null);
     setLoadingKapQual(false);
-    setSimWaccDelta(0);
-    setSimMarginDelta(0);
-    setSimGrowthDelta(0);
     const upperTicker = report.ticker ? report.ticker.replace(/\.IS$/i, '').toUpperCase().trim() : '';
     const baselineDetails = upperTicker ? OFFICIAL_ISYATIRIM_COMPANY_DETAILS_BASELINE[upperTicker] : null;
     const rawInitialDivs = (Array.isArray(report.dividendHistory) && report.dividendHistory.length > 0)
@@ -2029,6 +2020,87 @@ export default function SimplyView({
     executiveVerdict
   ]);
 
+  // 7.4 Tezi Bozan Riskler — Güncel Finansal Verilere Göre Otomatik Eşik Denetimi
+  const thesisBreakerEvaluations = useMemo(() => {
+    const checklist = (synthesizedThesis?.breakerChecklist && synthesizedThesis.breakerChecklist.length > 0
+      ? synthesizedThesis.breakerChecklist
+      : (synthesizedThesis?.thesisBreakers || []).map((tb) => ({
+          category: 'Kırmızı Çizgi',
+          metric: 'Stres Göstergesi',
+          threshold: 'Kritik Sınır',
+          period: 'Çeyreklik Takip',
+          text: tb
+        }))
+    ).slice(0, 3);
+
+    const resolvedUnifiedMetrics = (report as any)?.unified_metrics ?? (report.extractedData as any)?.unified_metrics;
+    const ocfVal = parseFinancialNumber(latestData?.operating_cash_flow) ?? earningsQuality?.ocf ?? null;
+    const niVal = parseFinancialNumber(latestData?.net_income) ?? earningsQuality?.netIncome ?? null;
+    const fcfVal = parseFinancialNumber(latestData?.free_cash_flow) ?? null;
+    const ebitdaMarginVal = parseFinancialNumber(latestData?.ebitda_margin ?? resolvedUnifiedMetrics?.margins?.ebitdaMargin);
+    const netMarginVal = parseFinancialNumber(latestData?.net_margin ?? resolvedUnifiedMetrics?.margins?.netMargin);
+    const revGrowthVal = parseFinancialNumber(resolvedUnifiedMetrics?.growth?.revenueGrowthYoY ?? drivers?.revenue_growth?.value);
+    const totalDebtVal = parseFinancialNumber(latestData?.total_debt);
+    const cashVal = parseFinancialNumber(latestData?.cash_and_equivalents ?? latestData?.cash);
+    const netDebtVal = parseFinancialNumber(latestData?.net_debt) ?? (totalDebtVal != null && cashVal != null ? totalDebtVal - cashVal : null);
+    const ebitdaVal = parseFinancialNumber(latestData?.ebitda);
+    const ndToEbitdaVal = netDebtVal != null && ebitdaVal != null && ebitdaVal > 0 ? netDebtVal / ebitdaVal : null;
+    const currentRatioVal = parseFinancialNumber(latestData?.current_ratio);
+    const cashConvVal = earningsQuality?.cashConversionRatio ?? (ocfVal != null && niVal != null && niVal > 0 ? (ocfVal / niVal) * 100 : null);
+
+    return checklist.map((item) => {
+      const hay = `${item.category} ${item.metric} ${item.threshold} ${item.text}`.toLocaleLowerCase('tr-TR');
+      const numMatch = String(item.threshold || '').match(/(-?\d+(?:[.,]\d+)?)/);
+      const threshNum = numMatch ? Number(numMatch[1].replace(',', '.')) : null;
+
+      let status: 'breached' | 'safe' | 'watch' = 'watch';
+      let actualLabel = '';
+
+      if (/roic|wacc|eva|sermaye/.test(hay)) {
+        actualLabel = `EVA ${evaSpreadNum >= 0 ? '+' : ''}${evaSpreadNum.toFixed(1)} puan`;
+        status = evaSpreadNum < 0 ? 'breached' : evaSpreadNum < 1.5 ? 'watch' : 'safe';
+      } else if (/borç\/favök|kaldıraç|net borç/.test(hay) && ndToEbitdaVal !== null) {
+        const limit = threshNum != null && threshNum > 0 ? threshNum : 3.5;
+        actualLabel = `${ndToEbitdaVal.toFixed(2)}x`;
+        status = ndToEbitdaVal > limit ? 'breached' : ndToEbitdaVal > limit * 0.8 ? 'watch' : 'safe';
+      } else if (/nakit dönüşüm|ocf|tahsilat/.test(hay) && cashConvVal !== null) {
+        const floor = threshNum != null && threshNum > 0 ? threshNum : 50;
+        actualLabel = `%${cashConvVal.toFixed(0)}`;
+        status = cashConvVal < floor || (ocfVal !== null && ocfVal < 0) ? 'breached' : cashConvVal < floor + 15 ? 'watch' : 'safe';
+      } else if (/serbest nakit|fcf/.test(hay) && fcfVal !== null) {
+        actualLabel = fcfVal < 0 ? 'Negatif FCF' : 'Pozitif FCF';
+        status = fcfVal < 0 ? 'breached' : 'safe';
+      } else if (/favök marj/.test(hay) && ebitdaMarginVal !== null) {
+        const floor = threshNum != null ? threshNum : 8;
+        actualLabel = `%${ebitdaMarginVal.toFixed(1)}`;
+        status = ebitdaMarginVal < floor ? 'breached' : 'safe';
+      } else if (/net kâr|net marj|zarar/.test(hay)) {
+        if (niVal !== null && niVal <= 0) {
+          actualLabel = 'Net Zarar';
+          status = 'breached';
+        } else if (netMarginVal !== null) {
+          actualLabel = `%${netMarginVal.toFixed(1)}`;
+          status = threshNum != null && netMarginVal < threshNum ? 'breached' : 'safe';
+        }
+      } else if (/hasılat|gelir|büyüme/.test(hay) && revGrowthVal !== null) {
+        const floor = threshNum != null ? threshNum : -5;
+        actualLabel = `${revGrowthVal >= 0 ? '+' : ''}%${revGrowthVal.toFixed(1)}`;
+        status = revGrowthVal < floor ? 'breached' : 'safe';
+      } else if (/cari oran|likidite/.test(hay) && currentRatioVal !== null) {
+        const floor = threshNum != null && threshNum > 0 ? threshNum : 1.0;
+        actualLabel = `${currentRatioVal.toFixed(2)}x`;
+        status = currentRatioVal < floor ? 'breached' : 'safe';
+      }
+
+      return { item, status, actualLabel };
+    });
+  }, [synthesizedThesis, latestData, earningsQuality, report, drivers, evaSpreadNum]);
+
+  const breachedThesisBreakers = useMemo(
+    () => thesisBreakerEvaluations.filter((e) => e.status === 'breached'),
+    [thesisBreakerEvaluations]
+  );
+
   // Kar Tanesi SVG Koordinatları (280x280 viewBox, cx=140, cy=140, maxRadius=95)
   const radarPoints = useMemo(() => {
     return getSnowflakeCoordinates(snowflake.axes, 140, 140, 95);
@@ -2495,7 +2567,7 @@ export default function SimplyView({
   const enrichPlainTextSegment = useCallback((text: string, keyPrefix = 'seg'): React.ReactNode => {
     if (!text || text.length < 2) return text;
 
-    const combinedRegex = /(\(\s*(?:Güçlü\s+Alım\s+Tezi[^)]*|[^()]*Açısından\s+(?:Olumlu|Olumsuz|Kritik|Zayıf\/Olumsuz)[^)]*|[^()]*açısından\s+(?:olumlu|olumsuz|temkinli[^)]*|zayıf\/olumsuz)[^)]*|Aşağı\s+yönlü\s+risk\s+(?:sınırlı|emniyeti)[^)]*|Faiz\s+şoklarına\s+karşı\s+korumalı[^)]*|Nötr\s*\/[^)]*|Dengeli(?:\s*\/\s*Ilımlı)?\s+görünüm|Yönetilebilir\s+(?:faiz|Finansman)\s+riski|Operasyonel\s+Kaldıraç\s+Hassasiyeti|Yüksek\s+risk-ödül\s+asimetrisi|Kısa\s+vadede\s+temkinli[^)]*|Güvenli\s+[iİ]skonto\s+Marjı|Sınırda\s+Güvenlik\s+Marjı|Yetersiz\s+Güvenlik\s+Marjı|güvenlik\s+marjı\s+bulunmamaktadır)\s*\))|((?:(?:[+-]\s*)?%\s*[+-]?\d+(?:[.,]\d+)?\s*(?:getiri\s+potansiyeli(?:\s*\((?:[iİ]skonto|prim)\))?|yükseliş\s+potansiyeli|güvenlik\s+marjı|[iİ]skonto\s+payı|[iİ]skontolu(?:dur)?|[iİ]skonto(?:su|yla)?|potansiyel(?:i|ine|ini|dir)?|primli(?:dir)?|prim(?:i|le)?|üzerinde(?:dir)?)|[+-]\d+(?:[.,]\d+)?\s*puan(?:\s+(?:pozitif|negatif)\s+(?:ekonomik\s+katma\s+değer|EVA))?|%\s*-\d+(?:[.,]\d+)?|-\s*%\s*\d+(?:[.,]\d+)?))|((?:[+-]\s*)?(?:₺\s*\d[\d.,]*(?:\s*(?:Milyar|Milyon|Mr|Mn|Bin))?|\d[\d.,]*\s*(?:Milyar|Milyon|Mr|Mn|Bin)\s*TL\b|\d[\d.,]*\s*TL\b))|((?<![a-zA-Z0-9_çğıöşüÇĞİÖŞÜ])(?:DuPont(?:\s+5\s+[Aa]şamalı|\s+[Aa]nalizi|\s+[Aa]yrıştırması|\s+ROE|\s+[Vv]erimlilik)?|Net\s+Borç\s*\/\s*(?:FAVÖK|EBITDA)|Net\s+[iİ]şletme\s+Nakit\s+Akışı|[iİ]şletme\s+Nakit\s+Akışı(?:\s*\(OCF\))?|Serbest\s+Nakit\s+Akışı(?:\s*\(FCF\))?|Maddi\s+Duran\s+Varlık\s+Yatırımları|Yatırım\s+Harcamaları|CapEx|Nakit\s+[Aa]kışı\s+[Kk]alitesi|Nakit\s+[Dd]önüşüm\s+[Oo]ranı|Sloan\s+Tahakkuk|Net\s+Borç|Uzun\s+Vadeli\s+Finansal\s+Borç(?:ları|lar)?|Kısa\s+Vadeli\s+Finansal\s+Borç(?:ları|lar)?|Finansal\s+Borç(?:ları|lar)?|Özkaynak(?:lar|ları|ta|taki)?|Özsermaye(?:sini|si)?|Ticari\s+Alacaklar|Stoklar|Satış\s+Gelirleri|Hasılat(?:ı|ın)?|Brüt\s+Kâr(?:ı|ın)?|Esas\s+Faaliyet\s+Kârı|Net\s+Dönem\s+Kârı|Net\s+Kâr(?:ı|ın)?|FAVÖK|EBITDA|Bilanço(?:da|daki|su|sunda|sundaki)?|Finansal\s+Tablolar|[iİ]şletme\s+[Ss]ermayesi|[Çç]alışma\s+[Ss]ermayesi|Değerleme\s+Çarpanları|Sektör\s+Çarpanları|Hedef\s+Çarpan|(?:Cari\s+)?PD\/DD|(?:Cari\s+)?F\/K|FD\/FAVÖK|FD\/Satışlar|Gordon\s+Büyüme\s+Modeli|[iİ]ndirgenmiş\s+Nakit\s+Akışı|Reel\s+WACC|Reel\s+EVA\s+Makası|Ayı\s+[Ss]enaryosu(?:\s+[Tt]aban\s+(?:[Ff]iyatı|[Hh]edefi))?|Boğa\s+[Ss]enaryosu(?:\s+[Tt]avan\s+(?:[Ff]iyatı|[Hh]edefi))?|Temettü(?:\s+verimi|\s+dağıtım\s+kapasitesini)?|Kâr\s+Payı)(?![a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]))|((?:\+%\d+(?:[.,]\d+)?|%\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?|(?<![a-zA-Z0-9_çğıöşüÇĞİÖŞÜ])\d+(?:[.,]\d+)?x(?![a-zA-Z0-9_çğıöşüÇĞİÖŞÜ])))/gi;
+    const combinedRegex = /(\(\s*(?:Güçlü\s+Alım\s+Tezi[^)]*|[^()]*Açısından\s+(?:Olumlu|Olumsuz|Kritik|Zayıf\/Olumsuz)[^)]*|[^()]*açısından\s+(?:olumlu|olumsuz|temkinli[^)]*|zayıf\/olumsuz)[^)]*|Aşağı\s+yönlü\s+risk\s+(?:sınırlı|emniyeti)[^)]*|Faiz\s+şoklarına\s+karşı\s+korumalı[^)]*|Nötr\s*\/[^)]*|Dengeli(?:\s*\/\s*Ilımlı)?\s+görünüm|Yönetilebilir\s+(?:faiz|Finansman)\s+riski|Operasyonel\s+Kaldıraç\s+Hassasiyeti|Yüksek\s+risk-ödül\s+asimetrisi|Kısa\s+vadede\s+temkinli[^)]*|Güvenli\s+[iİ]skonto\s+Marjı|Sınırda\s+Güvenlik\s+Marjı|Yetersiz\s+Güvenlik\s+Marjı|güvenlik\s+marjı\s+bulunmamaktadır)\s*\))|(%\s*\d+(?:[.,]\d+)?\s*[-–]\s*%?\s*\d+(?:[.,]\d+)?)|((?:(?:[+-]\s*)?%\s*[+-]?\d+(?:[.,]\d+)?\s*(?:getiri\s+potansiyeli(?:\s*\((?:[iİ]skonto|prim)\))?|yükseliş\s+potansiyeli|güvenlik\s+marjı|[iİ]skonto\s+payı|[iİ]skontolu(?:dur)?|[iİ]skonto(?:su|yla)?|potansiyel(?:i|ine|ini|dir)?|primli(?:dir)?|prim(?:i|le)?|üzerinde(?:dir)?)|[+-]\d+(?:[.,]\d+)?\s*puan(?:\s+(?:pozitif|negatif)\s+(?:ekonomik\s+katma\s+değer|EVA))?|%\s*-\d+(?:[.,]\d+)?|-\s*%\s*\d+(?:[.,]\d+)?))|((?:[+-]\s*)?(?:₺\s*\d[\d.,]*(?:\s*(?:Milyar|Milyon|Mr|Mn|Bin))?|\d[\d.,]*\s*(?:Milyar|Milyon|Mr|Mn|Bin)\s*TL\b|\d[\d.,]*\s*TL\b))|((?<![a-zA-Z0-9_çğıöşüÇĞİÖŞÜ])(?:DuPont(?:\s+5\s+[Aa]şamalı|\s+[Aa]nalizi|\s+[Aa]yrıştırması|\s+ROE|\s+[Vv]erimlilik)?|Net\s+Borç\s*\/\s*(?:FAVÖK|EBITDA)|Net\s+[iİ]şletme\s+Nakit\s+Akışı|[iİ]şletme\s+Nakit\s+Akışı(?:\s*\(OCF\))?|Serbest\s+Nakit\s+Akışı(?:\s*\(FCF\))?|Maddi\s+Duran\s+Varlık\s+Yatırımları|Yatırım\s+Harcamaları|CapEx|Nakit\s+[Aa]kışı\s+[Kk]alitesi|Nakit\s+[Dd]önüşüm\s+[Oo]ranı|Sloan\s+Tahakkuk|Net\s+Borç|Uzun\s+Vadeli\s+Finansal\s+Borç(?:ları|lar)?|Kısa\s+Vadeli\s+Finansal\s+Borç(?:ları|lar)?|Finansal\s+Borç(?:ları|lar)?|Özkaynak(?:lar|ları|ta|taki)?|Özsermaye(?:sini|si)?|Ticari\s+Alacaklar|Stoklar|Satış\s+Gelirleri|Hasılat(?:ı|ın)?|Brüt\s+Kâr(?:ı|ın)?|Esas\s+Faaliyet\s+Kârı|Net\s+Dönem\s+Kârı|Net\s+Kâr(?:ı|ın)?|FAVÖK|EBITDA|Bilanço(?:da|daki|su|sunda|sundaki)?|Finansal\s+Tablolar|[iİ]şletme\s+[Ss]ermayesi|[Çç]alışma\s+[Ss]ermayesi|Değerleme\s+Çarpanları|Sektör\s+Çarpanları|Hedef\s+Çarpan|(?:Cari\s+)?PD\/DD|(?:Cari\s+)?F\/K|FD\/FAVÖK|FD\/Satışlar|Gordon\s+Büyüme\s+Modeli|[iİ]ndirgenmiş\s+Nakit\s+Akışı|Reel\s+WACC|Reel\s+EVA\s+Makası|Ayı\s+[Ss]enaryosu(?:\s+[Tt]aban\s+(?:[Ff]iyatı|[Hh]edefi))?|Boğa\s+[Ss]enaryosu(?:\s+[Tt]avan\s+(?:[Ff]iyatı|[Hh]edefi))?|Temettü(?:\s+verimi|\s+dağıtım\s+kapasitesini)?|Kâr\s+Payı)(?![a-zA-Z0-9_çğıöşüÇĞİÖŞÜ]))|((?:\+%\d+(?:[.,]\d+)?|%\d+(?:[.,]\d+)?(?:\s*-\s*\d+(?:[.,]\d+)?)?|(?<![a-zA-Z0-9_çğıöşüÇĞİÖŞÜ])\d+(?:[.,]\d+)?x(?![a-zA-Z0-9_çğıöşüÇĞİÖŞÜ])))/gi;
 
     const parts: React.ReactNode[] = [];
     let lastIndex = 0;
@@ -2508,14 +2580,21 @@ export default function SimplyView({
       }
       const fullMatch = match[0];
       const evalParen = match[1];
-      const returnOrDiscount = match[2];
-      const currencyVal = match[3];
-      const crossRef = match[4];
-      const metricVal = match[5];
+      const pctRange = match[2];
+      const returnOrDiscount = match[3];
+      const currencyVal = match[4];
+      const crossRef = match[5];
+      const metricVal = match[6];
       const key = `${keyPrefix}-${tokenIdx++}`;
 
       if (evalParen) {
         parts.push(renderSemanticEvalBadge(fullMatch, key));
+      } else if (pctRange) {
+        parts.push(
+          <span key={key} className="text-cyan-300 font-medium">
+            {fullMatch}
+          </span>
+        );
       } else if (returnOrDiscount) {
         const isNeg = /(?:^\s*-|%\s*-|prim|negatif|zarar|daralma)/i.test(fullMatch);
         parts.push(
@@ -2541,7 +2620,7 @@ export default function SimplyView({
               type="button"
               onClick={() => navigateToCrossRef(refTarget)}
               title={refTarget.label}
-              className="inline text-cyan-300 hover:text-[#f5c242] underline decoration-cyan-500/40 hover:decoration-[#f5c242] underline-offset-4 font-medium transition-colors cursor-pointer"
+              className="inline text-inherit hover:text-white underline decoration-slate-400/60 hover:decoration-[#f5c242] underline-offset-4 transition-colors cursor-pointer"
             >
               {fullMatch}
             </button>
@@ -3820,6 +3899,30 @@ export default function SimplyView({
               </div>
             </div>
 
+            {/* Tez İhlal Uyarısı (7.4 Tezi Bozan Risklerden tetiklenen varsa) */}
+            {breachedThesisBreakers.length > 0 && (
+              <div className="bg-rose-950/35 border border-rose-500/50 rounded-2xl px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg">
+                <div className="flex items-start sm:items-center gap-2.5">
+                  <ShieldAlert className="w-5 h-5 text-rose-400 shrink-0 mt-0.5 sm:mt-0" />
+                  <div className="text-xs sm:text-sm text-rose-100 leading-relaxed">
+                    <span className="font-bold text-rose-300">Takip Kriteri Uyarısı:</span>{' '}
+                    7.4 Tezi Bozan Riskler içindeki{' '}
+                    <span className="font-mono font-bold text-white">{breachedThesisBreakers.length}</span> kritik eşik güncel verilerde aşıldı{' '}
+                    <span className="text-rose-200/80">
+                      ({breachedThesisBreakers.map((b) => `${b.item.category}${b.actualLabel ? `: ${b.actualLabel}` : ''}`).join(' • ')})
+                    </span>.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => scrollToDomId('sec-yatirim-tezi-74', 'sec-yatirim-tezi')}
+                  className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 text-xs font-mono font-bold shrink-0 transition cursor-pointer"
+                >
+                  7.4 Kriterlere Git →
+                </button>
+              </div>
+            )}
+
             {/* Sub-Card 1B: 4 Boyutlu Adli Stres Matrisi (4-Pillar Forensic Scorecard) */}
             {(() => {
               const recentSeries = (quarterlyChartData && quarterlyChartData.length > 0 ? quarterlyChartData : chartData || []).slice(-5);
@@ -3892,7 +3995,7 @@ export default function SimplyView({
                     <div className="flex items-center gap-2">
                       <ShieldCheck className="w-4 h-4 text-[#f5c242]" />
                       <h3 className="font-sans text-base sm:text-lg font-bold text-white">
-                        4 Boyutlu Adli Denetim Özeti
+                        Temel Finansal Özet
                       </h3>
                     </div>
                     <span className="text-[11px] font-mono text-slate-400">
@@ -4215,20 +4318,20 @@ export default function SimplyView({
               )}
 
               {/* SVG Radar Görseli & 5 Eksen Kartları */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-                {/* Sol: Dinamik Renkli Organik SVG Snowflake Radarı (5 Kolon) */}
-                <div className="lg:col-span-5 flex flex-col items-center justify-center p-3 bg-[#1d222e] rounded-2xl border border-[#323a4b] relative">
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                {/* Sol: Dinamik Renkli Organik SVG Snowflake Radarı (6 Kolon) */}
+                <div className="lg:col-span-6 flex flex-col items-center justify-center p-5 sm:p-6 bg-[#1d222e] rounded-2xl border border-[#323a4b] relative min-h-[340px]">
                   <SnowflakeRadar
                     axes={snowflake.axes}
                     ticker={report.ticker}
-                    size={280}
+                    size={350}
                     onSelectSection={(secId) => scrollToSection(secId as any)}
                     showLabels={true}
                   />
                 </div>
 
-                {/* Sağ: 5 Eksen Puan Detayı ve İlerleme Barları (7 Kolon) */}
-                <div className="lg:col-span-7 space-y-2.5">
+                {/* Sağ: 5 Eksen Puan Detayı ve İlerleme Barları (6 Kolon) */}
+                <div className="lg:col-span-6 flex flex-col justify-between space-y-2.5">
                   {Object.values(snowflake.axes).map((axis: any) => {
                     const pct = (axis.score / 6) * 100;
                     const color = axis.score >= 4 ? '#10b981' : axis.score >= 2 ? '#f5c242' : '#ef4444';
@@ -4835,112 +4938,219 @@ export default function SimplyView({
             {/* ========================================================================= */}
             {/* TERMINALDEKİ 4 ADET KANONİK GRAFİK (TÜM TARİHSEL SERİ İLE)                 */}
             {/* ========================================================================= */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+              {(() => {
+                const latestFlow = active4ChartsFlowData.length > 0 ? active4ChartsFlowData[active4ChartsFlowData.length - 1] : null;
+                const latestBal = chartData.length > 0 ? chartData[chartData.length - 1] : null;
+                return (
+                  <>
+                    {/* Grafik 1: Satışlar ve Kârlılık */}
+                    <div className="bg-gradient-to-b from-[#171b24] to-[#131720] border border-[#2a3140] hover:border-[#374155] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4 transition-colors">
+                      <div className="flex items-start justify-between gap-2 flex-wrap border-b border-[#252b38] pb-3">
+                        <div>
+                          <span className="text-base font-bold text-white block">
+                            {currentSector === 'INSURANCE' ? '1.3 Prim Üretimi ve Kârlılık' : '1.3 Satışlar ve Kârlılık'}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            {latestFlow?.period ? `Son Dönem: ${latestFlow.period}` : 'Çeyreklik Trend'}
+                          </span>
+                        </div>
+                        {latestFlow && (
+                          <div className="flex items-center gap-1.5 flex-wrap font-mono text-[11px]">
+                            <span className="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-300 border border-blue-500/25">
+                              {currentSector === 'INSURANCE' ? 'Prim' : 'Hasılat'}: {formatMrTl(latestFlow.revenue, true)}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                              Net: {formatMrTl(latestFlow.net_income, true)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="h-72 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ComposedChart data={active4ChartsFlowData} margin={{ top: 10, right: 10, left: -8, bottom: 0 }}>
+                            <defs>
+                              <linearGradient id="gradRev13" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#60a5fa" stopOpacity={0.95} />
+                                <stop offset="100%" stopColor="#2563eb" stopOpacity={0.65} />
+                              </linearGradient>
+                              <linearGradient id="gradNeg13" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#fb7185" stopOpacity={0.95} />
+                                <stop offset="100%" stopColor="#e11d48" stopOpacity={0.7} />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#2a3242" strokeOpacity={0.55} vertical={false} />
+                            <ReferenceLine y={0} stroke="#334155" strokeDasharray="2 2" />
+                            <XAxis dataKey="period" stroke="#64748b" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} tickFormatter={(v) => v ? v.slice(2) : ''} />
+                            <YAxis stroke="#64748b" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} tickFormatter={(v) => formatMrTl(v, true)} domain={chart13YDomain} />
+                            <Tooltip content={<SimplyChartTooltip currentSector={currentSector} />} />
+                            <Legend align="left" verticalAlign="bottom" iconSize={10} wrapperStyle={{ fontSize: '12px', paddingTop: '10px', paddingLeft: '6px' }} />
+                            <Bar dataKey="revenue" name={currentSector === 'INSURANCE' ? 'Prim Üretimi' : 'Hasılat'} fill="url(#gradRev13)" radius={[5, 5, 0, 0]} maxBarSize={30} legendType="square">
+                              {active4ChartsFlowData.map((entry, idx) => (
+                                <Cell key={`canon-rev-${idx}`} fill={(entry.revenue != null && entry.revenue < 0) ? 'url(#gradNeg13)' : 'url(#gradRev13)'} />
+                              ))}
+                            </Bar>
+                            <Line type="monotone" dataKey="ebitda" name={currentSector === 'INSURANCE' ? 'Teknik Kâr' : 'FAVÖK'} stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3, fill: '#f59e0b', strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: '#161a23' }} legendType="line" />
+                            <Line type="monotone" dataKey="net_income" name="Net Kâr" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3, fill: '#10b981', strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: '#161a23' }} legendType="line" />
+                          </ComposedChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
 
-              {/* Grafik 1: Satışlar ve Kârlılık */}
-              <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 shadow-xl space-y-3">
-                <div className="flex items-center justify-between border-b border-[#282d37] pb-2.5">
-                  <span className="text-base font-bold text-white">
-                    {currentSector === 'INSURANCE' ? '1.3 Prim Üretimi ve Kârlılık' : '1.3 Satışlar ve Kârlılık'}
-                  </span>
-                </div>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={active4ChartsFlowData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid, #2b313d)" vertical={false} />
-                      <XAxis dataKey="period" stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => v ? v.slice(2) : ''} />
-                      <YAxis stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => formatMrTl(v, true)} domain={chart13YDomain} />
-                      <Tooltip content={<SimplyChartTooltip currentSector={currentSector} />} />
-                      <Legend align="left" verticalAlign="bottom" wrapperStyle={{ fontSize: '12px', paddingTop: '8px', paddingLeft: '8px' }} />
-                      <Bar dataKey="revenue" name={currentSector === 'INSURANCE' ? 'Prim Üretimi' : 'Hasılat'} fill="#3b82f6" radius={[3, 3, 0, 0]} maxBarSize={32} legendType="square">
-                        {active4ChartsFlowData.map((entry, idx) => (
-                          <Cell key={`canon-rev-${idx}`} fill={(entry.revenue != null && entry.revenue < 0) ? '#ef4444' : '#3b82f6'} />
-                        ))}
-                      </Bar>
-                      <Line type="monotone" dataKey="ebitda" name={currentSector === 'INSURANCE' ? 'Teknik Kâr' : 'FAVÖK'} stroke="#f59e0b" strokeWidth={2.5} dot={{ r: 3, fill: '#f59e0b' }} legendType="line" />
-                      <Line type="monotone" dataKey="net_income" name="Net Kâr" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3, fill: '#10b981' }} legendType="line" />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+                    {/* Grafik 2: Satışlar ve Hisse Fiyatı */}
+                    <div className="bg-gradient-to-b from-[#171b24] to-[#131720] border border-[#2a3140] hover:border-[#374155] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4 transition-colors">
+                      <div className="flex items-start justify-between gap-2 flex-wrap border-b border-[#252b38] pb-3">
+                        <div>
+                          <span className="text-base font-bold text-white block">
+                            {currentSector === 'INSURANCE' ? '1.4 Prim Üretimi ve Hisse Fiyatı' : '1.4 Satışlar ve Hisse Fiyatı'}
+                          </span>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            Gelir Büyümesi &amp; Piyasa Fiyatlaması
+                          </span>
+                        </div>
+                        {latestFlow && (
+                          <div className="flex items-center gap-1.5 flex-wrap font-mono text-[11px]">
+                            <span className="px-2 py-0.5 rounded-md bg-blue-500/10 text-blue-300 border border-blue-500/25">
+                              {currentSector === 'INSURANCE' ? 'Prim' : 'Hasılat'}: {formatMrTl(latestFlow.revenue, true)}
+                            </span>
+                            {latestFlow.share_price != null && Number(latestFlow.share_price) > 0 && (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                                Fiyat: ₺{Number(latestFlow.share_price).toFixed(2)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className="h-72 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ComposedChart data={active4ChartsFlowData} margin={{ top: 10, right: 12, left: -8, bottom: 0 }}>
+                            <defs>
+                              <linearGradient id="gradRev14" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#60a5fa" stopOpacity={0.9} />
+                                <stop offset="100%" stopColor="#2563eb" stopOpacity={0.55} />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#2a3242" strokeOpacity={0.55} vertical={false} />
+                            <XAxis dataKey="period" stroke="#64748b" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} tickFormatter={(v) => v ? v.slice(2) : ''} />
+                            <YAxis yAxisId="left" stroke="#64748b" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} tickFormatter={(v) => formatMrTl(v, true)} />
+                            <YAxis yAxisId="right" orientation="right" stroke="#10b981" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#34d399' }} tickFormatter={(v) => `₺${v}`} />
+                            <Tooltip content={<SimplyChartTooltip currentSector={currentSector} />} />
+                            <Legend align="left" verticalAlign="bottom" iconSize={10} wrapperStyle={{ fontSize: '12px', paddingTop: '10px', paddingLeft: '6px' }} />
+                            <Bar yAxisId="left" dataKey="revenue" name={currentSector === 'INSURANCE' ? 'Prim Üretimi' : 'Hasılat'} fill="url(#gradRev14)" radius={[5, 5, 0, 0]} maxBarSize={28} legendType="square">
+                              {active4ChartsFlowData.map((entry, idx) => (
+                                <Cell key={`canon-rev2-${idx}`} fill={(entry.revenue != null && entry.revenue < 0) ? '#ef4444' : 'url(#gradRev14)'} />
+                              ))}
+                            </Bar>
+                            <Line yAxisId="right" type="monotone" dataKey="share_price" name="Hisse Fiyatı (TL)" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3, fill: '#10b981', strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: '#161a23' }} legendType="line" />
+                          </ComposedChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
 
-              {/* Grafik 2: Satışlar ve Hisse Fiyatı */}
-              <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 shadow-xl space-y-3">
-                <div className="flex items-center justify-between border-b border-[#282d37] pb-2.5">
-                  <span className="text-base font-bold text-white">
-                    {currentSector === 'INSURANCE' ? '1.4 Prim Üretimi ve Hisse Fiyatı' : '1.4 Satışlar ve Hisse Fiyatı'}
-                  </span>
-                </div>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={active4ChartsFlowData} margin={{ top: 10, right: 15, left: -10, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid, #2b313d)" vertical={false} />
-                      <XAxis dataKey="period" stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => v ? v.slice(2) : ''} />
-                      <YAxis yAxisId="left" stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => formatMrTl(v, true)} />
-                      <YAxis yAxisId="right" orientation="right" stroke="#10b981" tick={{ fontSize: 10, fill: '#34d399' }} tickFormatter={(v) => `${v} TL`} />
-                      <Tooltip content={<SimplyChartTooltip currentSector={currentSector} />} />
-                      <Legend align="left" verticalAlign="bottom" wrapperStyle={{ fontSize: '12px', paddingTop: '8px', paddingLeft: '8px' }} />
-                      <Bar yAxisId="left" dataKey="revenue" name={currentSector === 'INSURANCE' ? 'Prim Üretimi' : 'Hasılat'} fill="#3b82f6" radius={[3, 3, 0, 0]} maxBarSize={28} legendType="square">
-                        {active4ChartsFlowData.map((entry, idx) => (
-                          <Cell key={`canon-rev2-${idx}`} fill={(entry.revenue != null && entry.revenue < 0) ? '#ef4444' : '#3b82f6'} />
-                        ))}
-                      </Bar>
-                      <Line yAxisId="right" type="monotone" dataKey="share_price" name="Hisse Fiyatı (TL)" stroke="#10b981" strokeWidth={2} dot={{ r: 3, fill: '#10b981' }} legendType="line" />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
+                    {/* Grafik 3: Nakit Akışı Kalitesi */}
+                    <div className="bg-gradient-to-b from-[#171b24] to-[#131720] border border-[#2a3140] hover:border-[#374155] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4 transition-colors">
+                      <div className="flex items-start justify-between gap-2 flex-wrap border-b border-[#252b38] pb-3">
+                        <div>
+                          <span className="text-base font-bold text-white block">1.5 Nakit Akışı Kalitesi</span>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            İşletme Nakdi vs. Net Kâr &amp; FCF
+                          </span>
+                        </div>
+                        {latestFlow && (
+                          <div className="flex items-center gap-1.5 flex-wrap font-mono text-[11px]">
+                            <span className={`px-2 py-0.5 rounded-md border ${
+                              Number(latestFlow.operating_cash_flow ?? 0) >= 0
+                                ? 'bg-sky-500/10 text-sky-300 border-sky-500/25'
+                                : 'bg-rose-500/10 text-rose-300 border-rose-500/25'
+                            }`}>
+                              İNA/OCF: {formatMrTl(latestFlow.operating_cash_flow, true)}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/25">
+                              FCF: {formatMrTl(latestFlow.free_cash_flow, true)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="h-72 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ComposedChart data={active4ChartsFlowData} margin={{ top: 10, right: 10, left: -8, bottom: 0 }}>
+                            <defs>
+                              <linearGradient id="gradOcf15" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.95} />
+                                <stop offset="100%" stopColor="#0284c7" stopOpacity={0.65} />
+                              </linearGradient>
+                              <linearGradient id="gradOcfNeg15" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#fb7185" stopOpacity={0.95} />
+                                <stop offset="100%" stopColor="#e11d48" stopOpacity={0.7} />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#2a3242" strokeOpacity={0.55} vertical={false} />
+                            <ReferenceLine y={0} stroke="#334155" strokeDasharray="2 2" />
+                            <XAxis dataKey="period" stroke="#64748b" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} tickFormatter={(v) => v ? v.slice(2) : ''} />
+                            <YAxis stroke="#64748b" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} tickFormatter={(v) => formatMrTl(v, true)} domain={chart15YDomain} />
+                            <Tooltip content={<SimplyChartTooltip currentSector={currentSector} />} />
+                            <Legend align="left" verticalAlign="bottom" iconSize={10} wrapperStyle={{ fontSize: '12px', paddingTop: '10px', paddingLeft: '6px' }} />
+                            <Bar dataKey="operating_cash_flow" name="İşletme Nakit Akışı" fill="url(#gradOcf15)" radius={[5, 5, 0, 0]} maxBarSize={30} legendType="square">
+                              {active4ChartsFlowData.map((entry, idx) => (
+                                <Cell key={`canon-ocf-${idx}`} fill={(entry.operating_cash_flow != null && entry.operating_cash_flow < 0) ? 'url(#gradOcfNeg15)' : 'url(#gradOcf15)'} />
+                              ))}
+                            </Bar>
+                            <Line type="monotone" dataKey="net_income" name="Net Kâr" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3, fill: '#10b981', strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: '#161a23' }} legendType="line" />
+                            <Line type="monotone" dataKey="free_cash_flow" name="Serbest Nakit (FCF)" stroke="#f59e0b" strokeWidth={2.2} strokeDasharray="4 4" dot={{ r: 2.5, fill: '#f59e0b', strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: '#161a23' }} legendType="line" />
+                          </ComposedChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
 
-              {/* Grafik 3: Nakit Akışı Kalitesi */}
-              <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 shadow-xl space-y-3">
-                <div className="flex items-center justify-between border-b border-[#282d37] pb-2.5">
-                  <span className="text-base font-bold text-white">1.5 Nakit Akışı Kalitesi</span>
-                </div>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={active4ChartsFlowData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid, #2b313d)" vertical={false} />
-                      <XAxis dataKey="period" stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => v ? v.slice(2) : ''} />
-                      <YAxis stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => formatMrTl(v, true)} domain={chart15YDomain} />
-                      <Tooltip content={<SimplyChartTooltip currentSector={currentSector} />} />
-                      <Legend align="left" verticalAlign="bottom" wrapperStyle={{ fontSize: '12px', paddingTop: '8px', paddingLeft: '8px' }} />
-                      <Bar dataKey="operating_cash_flow" name="İşletme Nakit Akışı" fill="#0284c7" fillOpacity={0.9} radius={[3, 3, 0, 0]} maxBarSize={32} legendType="square">
-                        {active4ChartsFlowData.map((entry, idx) => (
-                          <Cell key={`canon-ocf-${idx}`} fill={(entry.operating_cash_flow != null && entry.operating_cash_flow < 0) ? '#f43f5e' : '#0284c7'} />
-                        ))}
-                      </Bar>
-                      <Line type="monotone" dataKey="net_income" name="Net Kâr" stroke="#10b981" strokeWidth={2.5} dot={{ r: 3, fill: '#10b981' }} legendType="line" />
-                      <Line type="monotone" dataKey="free_cash_flow" name="Serbest Nakit (FCF)" stroke="#f59e0b" strokeWidth={2.2} strokeDasharray="4 4" dot={{ r: 2.5, fill: '#f59e0b' }} legendType="line" />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Grafik 4: Bilanço Gücü: Özsermaye ve Nakit */}
-              <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 shadow-xl space-y-3">
-                <div className="flex items-center justify-between border-b border-[#282d37] pb-2.5">
-                  <span className="text-base font-bold text-white">1.6 Bilanço Gücü: Özsermaye ve Borç/Nakit</span>
-                </div>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: -10, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="var(--chart-grid, #2b313d)" vertical={false} />
-                      <XAxis dataKey="period" stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => v ? v.slice(2) : ''} />
-                      <YAxis stroke="#6b7280" tick={{ fontSize: 10, fill: '#9ca3af' }} tickFormatter={(v) => formatMrTl(v, true)} />
-                      <Tooltip content={<SimplyChartTooltip currentSector={currentSector} />} />
-                      <Legend align="left" verticalAlign="bottom" wrapperStyle={{ fontSize: '11px', paddingTop: '8px', paddingLeft: '8px' }} />
-                      <Bar dataKey="equity" name="Özkaynaklar" fill="#10b981" radius={[3, 3, 0, 0]} maxBarSize={32} legendType="square">
-                        {chartData.map((entry, idx) => (
-                          <Cell key={`canon-equity-${idx}`} fill={(entry.equity != null && entry.equity < 0) ? '#ef4444' : '#10b981'} />
-                        ))}
-                      </Bar>
-                      <Line type="monotone" dataKey="cash_and_equivalents" name="Nakit & Benzerleri" stroke="#06b6d4" strokeWidth={2.5} dot={{ r: 3, fill: '#06b6d4' }} legendType="line" />
-                      <Line type="monotone" dataKey="financial_debt" name="Finansal Borçlar" stroke="#f43f5e" strokeWidth={2} strokeDasharray="4 4" dot={{ r: 2.5, fill: '#f43f5e' }} legendType="line" />
-                    </ComposedChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
+                    {/* Grafik 4: Bilanço Gücü: Özsermaye ve Nakit */}
+                    <div className="bg-gradient-to-b from-[#171b24] to-[#131720] border border-[#2a3140] hover:border-[#374155] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4 transition-colors">
+                      <div className="flex items-start justify-between gap-2 flex-wrap border-b border-[#252b38] pb-3">
+                        <div>
+                          <span className="text-base font-bold text-white block">1.6 Bilanço Gücü: Özsermaye ve Borç/Nakit</span>
+                          <span className="text-[11px] font-mono text-slate-400">
+                            Özkaynak Dayanıklılığı &amp; Borç Dengesi
+                          </span>
+                        </div>
+                        {latestBal && (
+                          <div className="flex items-center gap-1.5 flex-wrap font-mono text-[11px]">
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-300 border border-emerald-500/25">
+                              Özkaynak: {formatMrTl(latestBal.equity, true)}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 border border-cyan-500/25">
+                              Nakit: {formatMrTl(latestBal.cash_and_equivalents, true)}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                      <div className="h-72 w-full">
+                        <ResponsiveContainer width="100%" height="100%">
+                          <ComposedChart data={chartData} margin={{ top: 10, right: 10, left: -8, bottom: 0 }}>
+                            <defs>
+                              <linearGradient id="gradEq16" x1="0" y1="0" x2="0" y2="1">
+                                <stop offset="0%" stopColor="#34d399" stopOpacity={0.9} />
+                                <stop offset="100%" stopColor="#059669" stopOpacity={0.58} />
+                              </linearGradient>
+                            </defs>
+                            <CartesianGrid strokeDasharray="3 3" stroke="#2a3242" strokeOpacity={0.55} vertical={false} />
+                            <ReferenceLine y={0} stroke="#334155" strokeDasharray="2 2" />
+                            <XAxis dataKey="period" stroke="#64748b" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} tickFormatter={(v) => v ? v.slice(2) : ''} />
+                            <YAxis stroke="#64748b" tickLine={false} axisLine={false} tick={{ fontSize: 10.5, fill: '#94a3b8' }} tickFormatter={(v) => formatMrTl(v, true)} />
+                            <Tooltip content={<SimplyChartTooltip currentSector={currentSector} />} />
+                            <Legend align="left" verticalAlign="bottom" iconSize={10} wrapperStyle={{ fontSize: '11.5px', paddingTop: '10px', paddingLeft: '6px' }} />
+                            <Bar dataKey="equity" name="Özkaynaklar" fill="url(#gradEq16)" radius={[5, 5, 0, 0]} maxBarSize={30} legendType="square">
+                              {chartData.map((entry, idx) => (
+                                <Cell key={`canon-equity-${idx}`} fill={(entry.equity != null && entry.equity < 0) ? '#ef4444' : 'url(#gradEq16)'} />
+                              ))}
+                            </Bar>
+                            <Line type="monotone" dataKey="cash_and_equivalents" name="Nakit & Benzerleri" stroke="#06b6d4" strokeWidth={2.5} dot={{ r: 3, fill: '#06b6d4', strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: '#161a23' }} legendType="line" />
+                            <Line type="monotone" dataKey="financial_debt" name="Finansal Borçlar" stroke="#f43f5e" strokeWidth={2.2} strokeDasharray="4 4" dot={{ r: 2.5, fill: '#f43f5e', strokeWidth: 0 }} activeDot={{ r: 5, strokeWidth: 2, stroke: '#161a23' }} legendType="line" />
+                          </ComposedChart>
+                        </ResponsiveContainer>
+                      </div>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </section>
           </ComponentErrorBoundary>
@@ -5491,21 +5701,47 @@ export default function SimplyView({
                   ) : null}
                 </span>
                 {(companyMultiplesData?.compositeZScore != null || companyMultiplesData?.residualAlphaLabel) && (
-                  <span className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border ${
-                    companyMultiplesData?.residualAlphaStatus === 'UNDERVALUED_QUALITY'
-                      ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
-                      : companyMultiplesData?.residualAlphaStatus === 'OVERVALUED'
-                      ? 'bg-rose-950/60 text-rose-300 border-rose-500/40'
-                      : companyMultiplesData?.residualAlphaStatus === 'JUSTIFIED_DISCOUNT'
-                      ? 'bg-amber-950/60 text-amber-300 border-amber-500/40'
-                      : 'bg-[#21262d] text-slate-300 border-[#2e3440]'
-                  }`}>
-                    {companyMultiplesData?.compositeZScore != null
-                      ? `Z-Skor: ${companyMultiplesData.compositeZScore > 0 ? '+' : ''}${Number(companyMultiplesData.compositeZScore).toFixed(2)}σ`
-                      : ''}
-                    {companyMultiplesData?.compositeZScore != null && companyMultiplesData?.residualAlphaLabel ? ' • ' : ''}
-                    {companyMultiplesData?.residualAlphaLabel || ''}
-                  </span>
+                  <div className="relative inline-flex items-center gap-1.5">
+                    <span className={`px-2.5 py-1 rounded-lg text-[11px] font-mono font-bold border ${
+                      companyMultiplesData?.residualAlphaStatus === 'UNDERVALUED_QUALITY'
+                        ? 'bg-emerald-950/60 text-emerald-300 border-emerald-500/40'
+                        : companyMultiplesData?.residualAlphaStatus === 'OVERVALUED'
+                        ? 'bg-rose-950/60 text-rose-300 border-rose-500/40'
+                        : companyMultiplesData?.residualAlphaStatus === 'JUSTIFIED_DISCOUNT'
+                        ? 'bg-amber-950/60 text-amber-300 border-amber-500/40'
+                        : 'bg-[#21262d] text-slate-300 border-[#2e3440]'
+                    }`}>
+                      {companyMultiplesData?.compositeZScore != null
+                        ? `Z-Skor: ${companyMultiplesData.compositeZScore > 0 ? '+' : ''}${Number(companyMultiplesData.compositeZScore).toFixed(2)}σ`
+                        : ''}
+                      {companyMultiplesData?.compositeZScore != null && companyMultiplesData?.residualAlphaLabel ? ' • ' : ''}
+                      {companyMultiplesData?.residualAlphaLabel || ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveInfoPopover((prev) => (prev === 'zscore' ? null : 'zscore'))}
+                      aria-label="Z-Skor açıklaması"
+                      className="w-6 h-6 rounded-full bg-[#1d222e] hover:bg-[#2a3142] border border-[#323a4b] text-slate-300 hover:text-[#f5c242] flex items-center justify-center transition cursor-pointer"
+                    >
+                      <Info className="w-3.5 h-3.5" />
+                    </button>
+                    {activeInfoPopover === 'zscore' && (
+                      <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs text-slate-200 leading-relaxed space-y-1.5">
+                        <div className="font-bold text-[#f5c242] font-sans flex items-center justify-between">
+                          <span>Z-Skor (σ) Ne Anlama Gelir?</span>
+                          <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                        </div>
+                        <p>
+                          Şirketin piyasa çarpanlarının kendi özsermaye kârlılığına (ROE) göre sektör regresyon doğrusundan kaç standart sapma (σ) uzaklaştığını ölçer.
+                        </p>
+                        <div className="text-[11px] font-mono text-slate-400 pt-1 border-t border-[#232936] space-y-0.5">
+                          <div>• <span className="text-emerald-400">&lt; -0.5σ</span>: Sektöre göre iskontolu</div>
+                          <div>• <span className="text-slate-300">-0.5σ ile +1.5σ</span>: Sektörle uyumlu bant</div>
+                          <div>• <span className="text-rose-400">&gt; +1.5σ</span>: Sektöre göre primli fiyatlama</div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
@@ -5980,7 +6216,7 @@ export default function SimplyView({
                 <div className="bg-[#151821] border border-[#232834] rounded-xl overflow-hidden">
                   <div className="px-5 py-3 border-b border-[#232834] bg-[#101319] flex items-center justify-between gap-2 flex-wrap">
                     <span className="font-sans text-xs sm:text-sm font-semibold text-white">
-                      Kurumsal Değerleme Ayrımı: 12A Hedef Fiyat vs. Bugünkü İçsel Değer (PV / İNA)
+                      12A Hedef Fiyat & Bugünkü İçsel Değer (PV / İNA)
                     </span>
                     <span className="text-[11px] font-mono text-slate-400">
                       {dcf ? `5Y ${dcf.isRealBasis ? 'Reel' : 'Nominal'} FCFF İNA • WACC %${dcf.waccPct} • g %${dcf.terminalGrowthPct}` : 'WACC / Ke İndirgemeli PV Ayrımı'}
@@ -6131,149 +6367,6 @@ export default function SimplyView({
                 </div>
               </div>
             </div>
-
-            {/* 4.1B İnteraktif Değerleme Duyarlılık Simülatörü (What-If Analizi) */}
-            {fairValueNum > 0 && (() => {
-              const isModified = simWaccDelta !== 0 || simMarginDelta !== 0 || simGrowthDelta !== 0;
-              const waccFactor = 1 / Math.max(0.55, 1 + simWaccDelta * 0.09);
-              const marginFactor = Math.max(0.55, 1 + simMarginDelta * 0.035);
-              const growthFactor = Math.max(0.7, 1 + simGrowthDelta * 0.06);
-              const simulatedFairValue = Number((fairValueNum * waccFactor * marginFactor * growthFactor).toFixed(2));
-              const simDiffVsBasePct = Number((((simulatedFairValue - fairValueNum) / fairValueNum) * 100).toFixed(1));
-              const simUpsidePct = currentPriceNum > 0
-                ? Number((((simulatedFairValue - currentPriceNum) / currentPriceNum) * 100).toFixed(1))
-                : null;
-
-              return (
-                <div
-                  data-testid="fv-whatif-simulator"
-                  className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4"
-                >
-                  <div className="flex items-center justify-between gap-3 flex-wrap border-b border-[#282d37] pb-3">
-                    <div className="flex items-center gap-2">
-                      <SlidersHorizontal className="w-4 h-4 text-cyan-400" />
-                      <span className="font-sans text-base sm:text-lg font-bold text-white">
-                        4.1B İnteraktif Değerleme Duyarlılık Simülatörü (What-If)
-                      </span>
-                    </div>
-                    {isModified && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSimWaccDelta(0);
-                          setSimMarginDelta(0);
-                          setSimGrowthDelta(0);
-                        }}
-                        className="fv-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#1d222e] hover:bg-[#252c3b] text-xs font-mono text-slate-300 hover:text-white border border-[#323a4b] cursor-pointer"
-                      >
-                        <RotateCcw className="w-3 h-3" />
-                        <span>Varsayılanlara Sıfırla</span>
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
-                    <div className="lg:col-span-7 space-y-3.5">
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="text-slate-300 font-sans font-medium">İskonto Oranı (WACC) Kayması</span>
-                          <span className={`font-bold ${simWaccDelta < 0 ? 'text-emerald-400' : simWaccDelta > 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-                            {simWaccDelta > 0 ? `+${simWaccDelta.toFixed(2)}` : simWaccDelta.toFixed(2)} puan
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={-3}
-                          max={3}
-                          step={0.25}
-                          value={simWaccDelta}
-                          onChange={(e) => setSimWaccDelta(Number(e.target.value))}
-                          className="w-full accent-cyan-400 cursor-pointer"
-                          aria-label="WACC simülasyon sürgüsü"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="text-slate-300 font-sans font-medium">Operasyonel Marj / Kârlılık Farkı</span>
-                          <span className={`font-bold ${simMarginDelta > 0 ? 'text-emerald-400' : simMarginDelta < 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-                            {simMarginDelta > 0 ? `+${simMarginDelta.toFixed(1)}` : simMarginDelta.toFixed(1)} puan
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={-5}
-                          max={5}
-                          step={0.5}
-                          value={simMarginDelta}
-                          onChange={(e) => setSimMarginDelta(Number(e.target.value))}
-                          className="w-full accent-emerald-400 cursor-pointer"
-                          aria-label="Marj simülasyon sürgüsü"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <span className="text-slate-300 font-sans font-medium">Uç Büyüme (g) &amp; Çarpan Duyarlılığı</span>
-                          <span className={`font-bold ${simGrowthDelta > 0 ? 'text-emerald-400' : simGrowthDelta < 0 ? 'text-rose-400' : 'text-slate-400'}`}>
-                            {simGrowthDelta > 0 ? `+${simGrowthDelta.toFixed(2)}` : simGrowthDelta.toFixed(2)} puan
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={-2}
-                          max={2}
-                          step={0.25}
-                          value={simGrowthDelta}
-                          onChange={(e) => setSimGrowthDelta(Number(e.target.value))}
-                          className="w-full accent-amber-400 cursor-pointer"
-                          aria-label="Büyüme simülasyon sürgüsü"
-                        />
-                      </div>
-                    </div>
-
-                    <div className="lg:col-span-5 grid grid-cols-2 gap-3 bg-[#11141c] border border-[#252b38] rounded-xl p-4">
-                      <div>
-                        <div className="text-[11px] font-sans text-slate-400">Baz Adil Değer</div>
-                        <div className="text-lg font-black font-mono text-slate-200 mt-0.5">
-                          ₺{fairValueNum.toFixed(2)}
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <div className="text-[11px] font-sans text-slate-400">Güncel Fiyat</div>
-                        <div className="text-lg font-black font-mono text-white mt-0.5">
-                          {currentPriceNum > 0 ? `₺${currentPriceNum.toFixed(2)}` : '—'}
-                        </div>
-                      </div>
-                      <div className="col-span-2 pt-3 border-t border-[#202632] flex items-center justify-between gap-2">
-                        <div>
-                          <div className="text-[11px] font-sans text-cyan-300 font-semibold">Simüle Edilen Adil Değer</div>
-                          <div className="text-2xl font-black font-mono text-[#f5c242] mt-0.5">
-                            ₺{simulatedFairValue.toFixed(2)}
-                          </div>
-                        </div>
-                        <div className="text-right font-mono space-y-1">
-                          {simUpsidePct !== null && (
-                            <div className={`px-2 py-0.5 rounded text-xs font-bold border ${
-                              simUpsidePct >= 0
-                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35'
-                                : 'bg-rose-500/15 text-rose-400 border-rose-500/35'
-                            }`}>
-                              {simUpsidePct >= 0 ? `+%${simUpsidePct}` : `-%${Math.abs(simUpsidePct)}`} Pot.
-                            </div>
-                          )}
-                          {isModified && (
-                            <div className={`text-[10.5px] font-bold ${simDiffVsBasePct >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                              Baza göre {simDiffVsBasePct >= 0 ? `+${simDiffVsBasePct}%` : `${simDiffVsBasePct}%`}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
 
             {/* 4.2 Piyasa ve Analist Hedef Fiyatları */}
             {(() => {
@@ -6480,9 +6573,30 @@ export default function SimplyView({
                   {/* Açılır / Kapanır Kurum Dağılım Tablosu */}
                   {showBrokerBreakdown && (
                     <div className="bg-[#1d222e] border border-[#323a4b] rounded-xl p-4 sm:p-5 space-y-3">
-                      <div className="flex items-center justify-between border-b border-[#282d37] pb-2 text-xs font-mono">
-                        <span className="text-slate-200 font-bold uppercase tracking-wider">Aracı Kurum Araştırma & Hedef Fiyat Dağılımı</span>
+                      <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#282d37] pb-2 text-xs font-mono relative">
+                        <div className="flex items-center gap-2">
+                          <span className="text-slate-200 font-bold uppercase tracking-wider">Aracı Kurum Araştırma & Hedef Fiyat Dağılımı</span>
+                          <button
+                            type="button"
+                            onClick={() => setActiveInfoPopover((prev) => (prev === 'refinitiv' ? null : 'refinitiv'))}
+                            aria-label="Refinitiv ve aracı kurum veri kaynağı açıklaması"
+                            className="w-5 h-5 rounded-full bg-[#242a38] hover:bg-[#30384a] border border-[#384152] text-slate-300 hover:text-[#f5c242] flex items-center justify-center transition cursor-pointer"
+                          >
+                            <Info className="w-3 h-3" />
+                          </button>
+                        </div>
                         <span className="text-slate-400">{brokerTargets.length} Kurum Hedefi</span>
+                        {activeInfoPopover === 'refinitiv' && (
+                          <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-1.5">
+                            <div className="font-bold text-[#f5c242] flex items-center justify-between">
+                              <span>Refinitiv (LSEG) Konsensüsü Nedir?</span>
+                              <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                            </div>
+                            <p>
+                              Refinitiv (LSEG), hisseyi takip eden yerli ve yabancı aracı kurum araştırma masalarının yayımladığı 12 aylık resmi hedef fiyatların ortalamasını, medyanını ve en düşük/en yüksek bantlarını tek veri akışında toplar. Yalnızca gerçek, doğrulanmış kurum verileri gösterilir.
+                            </p>
+                          </div>
+                        )}
                       </div>
 
                       <div className="overflow-x-auto">
@@ -6540,50 +6654,34 @@ export default function SimplyView({
                     </div>
                   )}
 
-                  {/* Hedef Revizyon Trendi */}
+                  {/* Analist Konsensüs Hedef Revizyon Trendi */}
                   {(() => {
-                    const now = Date.now();
-                    const validHistory = mergedAnalysisHistory
-                      .filter(h => !h.isCurrent && h.ts > 0 && (h.fairValueNum ?? 0) > 0)
-                      .map(h => ({
-                        ...h,
-                        ageDays: (now - h.ts) / (1000 * 60 * 60 * 24),
-                        fv: h.fairValueNum || 0,
-                      }))
-                      .filter(h => Number.isFinite(h.ageDays) && h.fv > 0);
-
-                    const rep1M = validHistory.find(h => h.ageDays >= 14 && h.ageDays < 60);
-                    const rep3M = validHistory.find(h => h.ageDays >= 60 && h.ageDays <= 180);
-
                     const curTargetNum = Number(isyTarget || primaryTarget || 0);
 
-                    let val1M: string = '—';
-                    if (rep1M && rep1M.fv > 0) {
-                      val1M = `₺${rep1M.fv.toFixed(2)}`;
-                    } else if (
-                      isyConsensus?.targetPrice1M != null &&
-                      curTargetNum > 0 &&
-                      Math.abs(Number(isyConsensus.targetPrice1M) - curTargetNum) > 0.01
-                    ) {
-                      val1M = `₺${Number(isyConsensus.targetPrice1M).toFixed(2)}`;
-                    }
+                    const raw1M = isyConsensus?.targetPrice1M != null ? Number(isyConsensus.targetPrice1M) : null;
+                    const val1M: string = (raw1M != null && Number.isFinite(raw1M) && raw1M > 0 && curTargetNum > 0 && Math.abs(raw1M - curTargetNum) > 0.01)
+                      ? `₺${raw1M.toFixed(2)}`
+                      : '—';
 
-                    let val3M: string = '—';
-                    if (rep3M && rep3M.fv > 0) {
-                      val3M = `₺${rep3M.fv.toFixed(2)}`;
-                    } else if (
-                      isyConsensus?.targetPrice3M != null &&
+                    const raw3M = isyConsensus?.targetPrice3M != null ? Number(isyConsensus.targetPrice3M) : null;
+                    const val3M: string = (
+                      raw3M != null &&
+                      Number.isFinite(raw3M) &&
+                      raw3M > 0 &&
                       curTargetNum > 0 &&
-                      Math.abs(Number(isyConsensus.targetPrice3M) - curTargetNum) > 0.01 &&
-                      (val1M === '—' || Math.abs(Number(isyConsensus.targetPrice3M) - Number(isyConsensus.targetPrice1M)) > 0.01)
-                    ) {
-                      val3M = `₺${Number(isyConsensus.targetPrice3M).toFixed(2)}`;
-                    }
+                      Math.abs(raw3M - curTargetNum) > 0.01 &&
+                      (val1M === '—' || raw1M == null || Math.abs(raw3M - raw1M) > 0.01)
+                    )
+                      ? `₺${raw3M.toFixed(2)}`
+                      : '—';
 
                     return (
                       <div className="bg-[#1d222e] border border-[#323a4b] rounded-xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-sm">
-                        <div className="flex items-center gap-2">
-                          <span className="text-slate-300 font-medium">Hedef Fiyat Revizyon Geçmişi:</span>
+                        <div className="space-y-0.5">
+                          <span className="text-slate-200 font-medium block">Analist Konsensüs Hedef Revizyonu:</span>
+                          <span className="text-[11px] font-sans text-slate-400 block">
+                            Aracı kurum konsensüs ortalaması (Model adil değerinden ayrıdır)
+                          </span>
                         </div>
                         <div className="flex items-center gap-5 font-mono text-xs sm:text-sm">
                           <div>
@@ -6596,7 +6694,7 @@ export default function SimplyView({
                           </div>
                           <div>
                             <span className="text-slate-500 mr-1.5">Güncel:</span>
-                            <span className="font-bold text-[#f5c242]">₺{curTargetNum.toFixed(2)}</span>
+                            <span className="font-bold text-[#f5c242]">{curTargetNum > 0 ? `₺${curTargetNum.toFixed(2)}` : '—'}</span>
                           </div>
                         </div>
                       </div>
@@ -6715,11 +6813,32 @@ export default function SimplyView({
                     %{roicNum.toFixed(1)}
                   </div>
                 </div>
-                <div className="bg-[#1d222e] rounded-xl p-3 text-center border border-amber-500/35">
-                  <div className="text-sm font-semibold text-[#f5c242]">Reel WACC (Fisher)</div>
+                <div className="bg-[#1d222e] rounded-xl p-3 text-center border border-amber-500/35 relative">
+                  <div className="text-sm font-semibold text-[#f5c242] inline-flex items-center justify-center gap-1">
+                    <span>Reel WACC (Fisher)</span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveInfoPopover((prev) => (prev === 'wacc' ? null : 'wacc'))}
+                      aria-label="Reel WACC (Fisher) açıklaması"
+                      className="w-4 h-4 rounded-full bg-[#242a38] hover:bg-[#30384a] border border-amber-500/35 text-[#f5c242] inline-flex items-center justify-center cursor-pointer"
+                    >
+                      <Info className="w-2.5 h-2.5" />
+                    </button>
+                  </div>
                   <div className="text-base font-bold font-mono text-[#f5c242] mt-1">
                     %{realWaccNum.toFixed(1)}
                   </div>
+                  {activeInfoPopover === 'wacc' && (
+                    <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-72 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs text-left font-sans text-slate-200 leading-relaxed space-y-1.5">
+                      <div className="font-bold text-[#f5c242] flex items-center justify-between">
+                        <span>Reel WACC (Fisher) Nedir?</span>
+                        <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                      </div>
+                      <p>
+                        Enflasyondan arındırılmış asgari sermaye maliyetidir. Şirketin yatırımcısına enflasyonun üzerinde gerçek değer üretebilmesi için aşması gereken minimum reel getiri eşiğidir (Reel ROIC &gt; Reel WACC ise değer yaratılır).
+                      </p>
+                    </div>
+                  )}
                 </div>
                 <div className="bg-[#1d222e] rounded-xl p-3 text-center border border-[#323a4b]">
                   <div className="text-sm text-slate-400">Özsermaye Maliyeti</div>
@@ -8271,53 +8390,65 @@ export default function SimplyView({
                   </ul>
                 </div>
 
-                {/* Sağ: Tezi Bozan Riskler (En fazla 3 madde, kompakt + genişletilebilir) */}
+                {/* Sağ: Tezi Bozan Riskler (En fazla 3 madde, kompakt + genişletilebilir + otomatik eşik uyarısı) */}
                 <div className="bg-[#1d222e] border border-[#323a4b] rounded-xl p-5 space-y-3.5">
-                  <div className="flex items-center justify-between border-b border-[#2b3242] pb-3">
+                  <div className="flex items-center justify-between gap-2 border-b border-[#2b3242] pb-3">
                     <div className="flex items-center gap-2">
                       <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
                       <span className="font-sans font-bold text-white text-sm sm:text-[15px]">
                         Tezi Bozan Riskler
                       </span>
                     </div>
+                    {breachedThesisBreakers.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold bg-rose-500/20 text-rose-300 border border-rose-500/40">
+                        {breachedThesisBreakers.length} Eşik Aşıldı
+                      </span>
+                    )}
                   </div>
                   <ul className="space-y-3">
-                    {(synthesizedThesis.breakerChecklist && synthesizedThesis.breakerChecklist.length > 0
-                      ? synthesizedThesis.breakerChecklist
-                      : synthesizedThesis.thesisBreakers.map((tb) => ({
-                          category: 'Kırmızı Çizgi',
-                          metric: 'Stres Göstergesi',
-                          threshold: 'Kritik Sınır',
-                          period: 'Çeyreklik Takip',
-                          text: tb
-                        }))
-                    ).slice(0, 3).map((item, idx) => {
+                    {thesisBreakerEvaluations.map(({ item, status, actualLabel }, idx) => {
                       const itemKey = `brk-${idx}`;
                       const isExpanded = Boolean(expandedChecklistItems[itemKey]);
+                      const isBreached = status === 'breached';
                       return (
                         <li
                           key={idx}
                           onClick={() => toggleChecklistItem(itemKey)}
-                          className="bg-[#242a38] hover:bg-[#293040] p-3.5 rounded-xl border border-[#384152] space-y-2 cursor-pointer transition-colors"
+                          className={`p-3.5 rounded-xl border space-y-2 cursor-pointer transition-colors ${
+                            isBreached
+                              ? 'bg-rose-950/30 hover:bg-rose-950/40 border-rose-500/60'
+                              : 'bg-[#242a38] hover:bg-[#293040] border-[#384152]'
+                          }`}
                         >
                           <div className="flex items-center justify-between gap-2 flex-wrap">
                             <div className="flex items-center gap-2 min-w-0">
-                              <span className="w-5 h-5 rounded-md bg-rose-500/15 border border-rose-500/35 text-rose-300 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                              <span className={`w-5 h-5 rounded-md font-mono text-[10px] font-bold flex items-center justify-center shrink-0 border ${
+                                isBreached
+                                  ? 'bg-rose-500/25 border-rose-400/60 text-rose-200'
+                                  : 'bg-rose-500/15 border-rose-500/35 text-rose-300'
+                              }`}>
                                 !
                               </span>
                               <span className="text-xs font-sans font-bold text-white truncate">
                                 {item.category}
                               </span>
                             </div>
-                            <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
-                              {item.threshold}
-                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              {isBreached && (
+                                <span className="text-[10px] font-mono font-black px-2 py-0.5 rounded bg-rose-500 text-white">
+                                  EŞİK AŞILDI{actualLabel ? ` (${actualLabel})` : ''}
+                                </span>
+                              )}
+                              <span className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded bg-rose-500/15 text-rose-300 border border-rose-500/30">
+                                {item.threshold}
+                              </span>
+                            </div>
                           </div>
                           <p className={`text-xs sm:text-[13.5px] text-slate-200 leading-[1.65] font-sans pl-7 ${isExpanded ? '' : 'line-clamp-2'}`}>
                             {item.text}
                           </p>
                           <div className="flex items-center justify-between pl-7 text-[11px] font-mono text-slate-400">
-                            <span>{isExpanded ? `Takip: ${item.period}` : ''}</span>
+                            <span>{isExpanded ? `Takip: ${item.period}` : (actualLabel && !isBreached ? `Güncel: ${actualLabel}` : '')}</span>
                             <span className="text-rose-300 flex items-center gap-1">
                               <span>{isExpanded ? 'Küçült' : 'Detay'}</span>
                               <ChevronDown className={`w-3 h-3 transition-transform duration-150 ${isExpanded ? 'rotate-180' : ''}`} />
@@ -8745,7 +8876,17 @@ export default function SimplyView({
                                 )
                               }}
                             >
-                              {chapter.body}
+                              {chapter.body
+                                .replace(/(%\s*(-?\d+(?:[.,]\d+)?))\s*\(\s*%\s*(-?\d+(?:[.,]\d+)?)\s*\)/g, (full, p1, n1, n2) => {
+                                  const a = Number(n1.replace(',', '.'));
+                                  const b = Number(n2.replace(',', '.'));
+                                  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 1.0 ? p1 : full;
+                                })
+                                .replace(/(\d+(?:[.,]\d+)?x)\s*\(\s*(\d+(?:[.,]\d+)?x)\s*\)/gi, (full, p1, p2) => {
+                                  const a = Number(p1.replace(/x/i, '').replace(',', '.'));
+                                  const b = Number(p2.replace(/x/i, '').replace(',', '.'));
+                                  return Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) <= 0.5 ? p1 : full;
+                                })}
                             </ReactMarkdown>
                           </div>
                         </div>
@@ -8807,31 +8948,63 @@ export default function SimplyView({
                   </div>
 
                   {/* Üst Denetim & Pozisyonlama Özet Şeridi */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#1d222e] border border-[#323a4b] rounded-xl p-3">
-                    <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3 flex flex-col justify-between space-y-1">
-                      <div className="text-xs font-mono text-slate-400 uppercase">Genel Skor</div>
-                      <div className="text-xs sm:text-sm font-mono font-bold text-white">
-                        {auditScore}/100 <span className="text-slate-500 font-normal">•</span> {executiveVerdict.verdict === 'AL' ? 'Stres Testi Onaylı' : executiveVerdict.verdict === 'ALMA' ? 'Sermaye Koruma Freni' : 'Koşullu İzleme'}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#1d222e] border border-[#323a4b] rounded-xl p-3 items-stretch">
+                    <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 flex flex-col gap-2">
+                      <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Genel Skor</div>
+                      <div className="flex-1 flex items-center">
+                        <div className="text-xs sm:text-sm font-mono font-bold text-white leading-relaxed">
+                          <div>{auditScore}/100</div>
+                          <div className="text-slate-300 font-sans font-medium text-xs mt-0.5">
+                            • {executiveVerdict.verdict === 'AL' ? 'Temel Kalite Onaylı' : executiveVerdict.verdict === 'ALMA' ? 'Sermaye Koruma Freni' : 'Koşullu İzleme'}
+                          </div>
+                        </div>
                       </div>
                     </div>
-                    <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3 flex flex-col justify-between space-y-1">
-                      <div className="text-xs font-mono text-slate-400 uppercase">Portföy Stratejisi</div>
-                      <div className={`text-xs sm:text-sm font-sans font-bold leading-snug ${
-                        executiveVerdict.verdict === 'AL' ? 'text-emerald-400' : executiveVerdict.verdict === 'ALMA' ? 'text-rose-400' : 'text-amber-300'
-                      }`}>
-                        {positioningBadge}
+                    <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 flex flex-col gap-2">
+                      <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Portföy Stratejisi</div>
+                      <div className="flex-1 flex items-center">
+                        <div className={`text-xs sm:text-sm font-sans font-bold leading-snug ${
+                          executiveVerdict.verdict === 'AL' ? 'text-emerald-400' : executiveVerdict.verdict === 'ALMA' ? 'text-rose-400' : 'text-amber-300'
+                        }`}>
+                          {positioningBadge}
+                        </div>
                       </div>
                     </div>
-                    <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3 flex flex-col justify-between space-y-1">
-                      <div className="text-xs font-mono text-slate-400 uppercase">Hedef & Stres Tabanı</div>
-                      <div className="text-xs sm:text-sm font-mono font-bold text-white">
-                        Adil: <span className="text-[#f5c242]">{fairValueNum > 0 ? `₺${fairValueNum.toFixed(2)}` : '—'}</span> <span className="text-slate-500 font-normal">•</span> Taban: <span className="text-rose-300">₺{bearFloorPrice.toFixed(2)}</span>
+                    <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 flex flex-col gap-2">
+                      <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Hedef &amp; Stres Tabanı</div>
+                      <div className="flex-1 flex items-center">
+                        <div className="text-xs sm:text-sm font-mono font-bold text-white space-y-0.5">
+                          <div>Adil: <span className="text-[#f5c242]">{fairValueNum > 0 ? `₺${fairValueNum.toFixed(2)}` : '—'}</span></div>
+                          <div className="text-slate-300">Taban: <span className="text-rose-300">₺{bearFloorPrice.toFixed(2)}</span></div>
+                        </div>
                       </div>
                     </div>
-                    <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3 flex flex-col justify-between space-y-1">
-                      <div className="text-xs font-mono text-slate-400 uppercase">Sermaye & Nakit</div>
-                      <div className="text-xs sm:text-sm font-mono font-bold text-cyan-300 leading-snug break-words">
-                        EVA: {evaSpreadNum >= 0 ? `+${evaSpreadNum.toFixed(1)}` : evaSpreadNum.toFixed(1)} Puan <span className="text-slate-500 font-normal">•</span> <span className="text-slate-200">{earningsQuality.statusTitle}</span>
+                    <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 flex flex-col gap-2">
+                      <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Sermaye &amp; Nakit</div>
+                      <div className="flex-1 flex items-center">
+                        {(() => {
+                          const rawStatus = String(earningsQuality.statusTitle || '').trim();
+                          const parenMatch = rawStatus.match(/^(.*?)\s*(\([^)]+\))$/);
+                          const statusMain = parenMatch ? parenMatch[1].trim() : rawStatus;
+                          const statusSub = parenMatch ? parenMatch[2].trim() : '';
+                          return (
+                            <div className="text-xs sm:text-[13px] font-mono font-bold leading-snug space-y-0.5">
+                              <div className="text-cyan-300">
+                                EVA: {evaSpreadNum >= 0 ? `+${evaSpreadNum.toFixed(1)}` : evaSpreadNum.toFixed(1)} Puan
+                              </div>
+                              {statusMain && (
+                                <div className="text-slate-200 font-sans font-semibold">
+                                  • {statusMain}
+                                </div>
+                              )}
+                              {statusSub && (
+                                <div className="text-[11.5px] text-slate-400 font-sans font-normal">
+                                  {statusSub}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     </div>
                   </div>
@@ -9010,9 +9183,20 @@ export default function SimplyView({
 
                   {/* Nedensellik Özeti */}
                   {periodAttribution.impactNarrative && (
-                    <p className="text-xs sm:text-sm text-slate-300 leading-relaxed bg-[#101319] border border-[#232834] rounded-lg px-3.5 py-2.5">
-                      {periodAttribution.impactNarrative}
-                    </p>
+                    <ul className="space-y-1.5 bg-[#101319] border border-[#232834] rounded-lg px-4 py-3 text-xs sm:text-sm text-slate-300 leading-relaxed">
+                      {periodAttribution.impactNarrative
+                        .split(/\s*·\s*/)
+                        .map((part) => part.trim())
+                        .filter(Boolean)
+                        .map((part, idx) => (
+                          <li key={idx} className="flex items-start gap-2">
+                            <span className={`mt-1.5 w-1.5 h-1.5 rounded-full shrink-0 ${idx === 0 ? 'bg-[#f5c242]' : 'bg-cyan-400/80'}`} />
+                            <span className={idx === 0 ? 'text-slate-200 font-medium' : 'font-mono text-xs sm:text-[13px] text-slate-300'}>
+                              {part}
+                            </span>
+                          </li>
+                        ))}
+                    </ul>
                   )}
 
                   {/* 3 Kolonlu Kırılım: İyileşenler | Kötüleşenler | 4 Boyut Skor Etkisi */}
