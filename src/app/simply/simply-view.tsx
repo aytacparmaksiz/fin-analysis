@@ -6912,11 +6912,20 @@ export default function SimplyView({
 
             {/* 4.5 Kâr Kalitesi ve Nakit Dönüşümü (Earnings Quality Audit) */}
             <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-6 shadow-xl space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#282d37] pb-3">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#282d37] pb-3 relative">
+                <div className="flex items-center gap-2 flex-wrap">
                   <h3 className="text-base sm:text-lg font-sans font-bold text-white">
                     4.5 Kâr ve Nakit Kalitesi
                   </h3>
+                  <button
+                    type="button"
+                    onClick={() => setShowCashQualityExplainer(prev => !prev)}
+                    aria-label="Kâr ve Nakit Kalitesi metodoloji açıklaması"
+                    title="Metodoloji ve formüller"
+                    className="w-6 h-6 rounded-full bg-[#1d222e] hover:bg-[#2a3142] border border-[#323a4b] text-slate-300 hover:text-[#f5c242] flex items-center justify-center transition cursor-pointer"
+                  >
+                    <Info className="w-3.5 h-3.5" />
+                  </button>
                   <span className={`text-sm font-mono font-bold px-2.5 py-0.5 rounded border ${
                     earningsQuality.badgeColor === 'emerald'
                       ? 'bg-emerald-950/70 border-emerald-800/60 text-emerald-400'
@@ -6932,15 +6941,24 @@ export default function SimplyView({
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowCashQualityExplainer(prev => !prev)}
-                  className="flex items-center gap-1.5 text-sm text-slate-300 hover:text-white px-3 py-1.5 rounded-lg border border-[#323a4b] hover:bg-[#1d222e] transition cursor-pointer"
-                  title="Metodoloji ve formülleri görüntüle"
-                >
-                  <Info className="w-3.5 h-3.5 text-[#f5c242]" />
-                  <span>{showCashQualityExplainer ? 'Detayı Gizle' : 'Metodoloji (i)'}</span>
-                </button>
+                {showCashQualityExplainer && (
+                  <div className="absolute left-0 top-full mt-2 w-80 sm:w-[28rem] z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-2">
+                    <div className="font-bold text-[#f5c242] flex items-center justify-between">
+                      <span>Kâr ve Nakit Kalitesi Metodolojisi</span>
+                      <button type="button" onClick={() => setShowCashQualityExplainer(false)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                    </div>
+                    <p className="text-slate-200">
+                      {earningsQuality.beginnerExplanation}
+                    </p>
+                    <div className="text-[11px] font-mono text-slate-400 pt-1.5 border-t border-[#232936] space-y-1">
+                      <div>• <span className="text-slate-200">Sloan Tahakkuk Oranı</span> = (Net Kâr − OCF) / Toplam Varlıklar</div>
+                      <div>• <span className="text-slate-200">Nakit Dönüşüm Oranı</span> = İşletme Nakit Akışı (OCF) / Net Kâr</div>
+                      <div className="text-slate-400 pt-0.5">
+                        Oran %100&apos;ün üzerindeyse şirket kâğıt üzerindeki kârı fiilen nakde dönüştürüyor demektir.
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* 4 Temel Metrik Şeridi */}
@@ -7047,25 +7065,6 @@ export default function SimplyView({
                   </div>
                 )}
               </div>
-
-              {showCashQualityExplainer && (
-                <div className="bg-[#242a38] border border-[#384152] p-4 rounded-xl text-sm text-slate-300 space-y-2">
-                  <div className="font-bold text-white flex items-center gap-1.5">
-                    <Info className="w-3.5 h-3.5 text-[#f5c242]" />
-                    <span>Kâr Kalitesi Metodolojisi & Değerlendirme Çerçevesi</span>
-                  </div>
-                  <p className="leading-relaxed text-slate-300 text-sm">
-                    {earningsQuality.beginnerExplanation}
-                  </p>
-                  <div className="text-sm text-slate-400 font-mono bg-[#1a1e24] p-3 rounded-lg border border-[#282d37] space-y-1">
-                    <div>• <strong>Sloan Tahakkuk Oranı</strong> = (Net Kâr − OCF) / Toplam Varlıklar</div>
-                    <div>• <strong>Nakit Dönüşüm Oranı</strong> = İşletme Nakit Akışı (OCF) / Net Kâr</div>
-                    <div className="text-xs text-slate-400 pt-0.5">
-                      Oran %100'ün üzerindeyse şirket kağıt üzerinde kâr yazmanın ötesinde fiilen kasaya nakit sokuyor demektir.
-                    </div>
-                  </div>
-                </div>
-              )}
             </div>
 
             {/* 4.6 DuPont 5 Aşamalı Kârlılık Ayrıştırması */}
