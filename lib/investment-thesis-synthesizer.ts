@@ -402,8 +402,10 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
 
     const balanceSheetNarrative = isNetCash
       ? `Bilançosundaki Net Nakit pozisyonu sayesinde, yüksek TL faiz ortamında bankalara finansman gideri ödemek yerine nakit varlıklarından faiz geliri yazarak ${netMargin !== null && netMargin >= 0 ? `net kâr marjını (${netMarginStr})` : 'bilanço likiditesini'} rakiplerine karşı sigortalamaktadır.`
-      : netDebtToEbitda !== null
+      : netDebtToEbitda !== null && netDebtToEbitda <= 2.0
       ? `Net Borç / FAVÖK rasyosunu ${netDebtToEbitda.toFixed(2)}x gibi yönetilebilir bir eşikte tutarak yüksek faiz ortamında finansman giderlerinin esas faaliyet kârını eritmesini engellemektedir.`
+      : netDebtToEbitda !== null
+      ? `Bilançoda ${netDebtToEbitda.toFixed(2)}x Net Borç / FAVÖK seviyesinde yüksek finansal kaldıraç taşındığından, operasyonel nakit akışının borç azaltımına yönlendirilmesi yakından izlenmektedir.`
       : `Bilanço borçluluk yapısı dönemsel finansal tablolar üzerinden izlenmektedir.`;
 
     whyActionParagraphs.push(
@@ -613,24 +615,51 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
   const nbDisp = isNetCash ? 'Net Nakit' : (netDebtToEbitda !== null ? `${netDebtToEbitda.toFixed(2)}x NB/FAVÖK` : 'Veri Yok');
 
   if (sec === 'RETAIL') {
-    sectoralEdgeNarrative = `Perakende sektöründe rekabeti belirleyen ana unsur mağaza/kanal başına stok devir hızı (${turnDisp} aktif devir hızı) ve tedarikçi finansman gücüdür. ${ticker}, yüksek marka/kanal gücü sayesinde ürünlerini hızla nakde çevirirken tedarikçi vadelerinden yararlanmakta; böylece işletme sermayesi için banka kredisine ihtiyaç duymadan büyümektedir. ${peerListStr ? `BIST ${sectorName} sektöründeki akranları (${peerListStr}) ile kıyaslandığında` : `Sektör genelinde`} ${gmDisp} brüt kâr marjı ve ${isNetCash ? 'net nakit kalkanı' : `${nbDisp} borçluluk rasyosu`} ile sektörel maliyet enflasyonunu fiyatlarına en hızlı yansıtan oyuncular arasında öne çıkmaktadır.`;
+    const retailFundingClause =
+      hasNegativeWorkingCapitalFloat && (isNetCash || (netDebtToEbitda !== null && netDebtToEbitda <= 1.5)) && decisionMode !== 'ALMA'
+        ? `${ticker}, yüksek marka/kanal gücü sayesinde ürünlerini hızla nakde çevirirken tedarikçi vadelerinden yararlanmakta; böylece işletme sermayesi için banka kredisine ihtiyaç duymadan büyümektedir.`
+        : `${ticker}, ${gmDisp} brüt kâr marjı, ${turnDisp} aktif devir hızı ve ${isNetCash ? 'net nakit pozisyonu' : `${nbDisp} borçluluk profili`} ile faaliyet göstermekte olup yüksek faiz ortamında stok/tedarikçi dengesi ve finansman yükü yakından izlenmektedir.`;
+    sectoralEdgeNarrative = `Perakende sektöründe rekabeti belirleyen ana unsur mağaza/kanal başına stok devir hızı (${turnDisp} aktif devir hızı) ve tedarikçi finansman gücüdür. ${retailFundingClause} ${peerListStr ? `BIST ${sectorName} sektöründeki akranları (${peerListStr}) ile kıyaslandığında` : `Sektör genelinde`} ${gmDisp} brüt kâr marjı ve ${isNetCash ? 'net nakit kalkanı' : `${nbDisp} borçluluk rasyosu`} ile sektörel konumu takip edilmektedir.`;
   } else if (sec === 'INSURANCE') {
-    sectoralEdgeNarrative = `Sigortacılık sektöründe gerçek üstünlük sadece poliçe kesmek değil, hasar/prim dengesini (teknik kârlılığı) koruyarak toplanan devasa prim havuzunu (${formatMoneyCompact(cashAndInv)} yatırım portföyü) yüksek getirili finansal araçlarda nemalandırmaktır. ${ticker}, güçlü acente/banka dağıtım ağı ve disiplinli risk seçimiyle ${roeDisp} özkaynak kârlılığına ulaşırken, ${peerListStr ? `sektördeki diğer oyunculara (${peerListStr}) kıyasla` : 'sektör ortalamasına göre'} sermaye yeterliliğini ve temettü dağıtım kapasitesini en güçlü büyüten kurumların başında gelmektedir.`;
+    sectoralEdgeNarrative = `Sigortacılık sektöründe gerçek üstünlük sadece poliçe kesmek değil, hasar/prim dengesini (teknik kârlılığı) koruyarak toplanan devasa prim havuzunu (${formatMoneyCompact(cashAndInv)} yatırım portföyü) yüksek getirili finansal araçlarda nemalandırmaktır. ${ticker}, ${roe !== null && roe >= 25 && decisionMode !== 'ALMA' ? `güçlü acente/banka dağıtım ağı ve disiplinli risk seçimiyle ${roeDisp} özkaynak kârlılığına ulaşırken` : `${roeDisp} özkaynak kârlılığı ile faaliyet gösterirken`}, ${peerListStr ? `sektördeki diğer oyunculara (${peerListStr}) kıyasla` : 'sektör ortalamasına göre'} teknik kârlılık ve sermaye yeterliliği açısından izlenmektedir.`;
   } else if (sec === 'DEFENSE' || sec === 'TECH_SW') {
-    sectoralEdgeNarrative = `${sectorName} sektöründe şirketleri ayrıştıran en kritik kriter, tekrarlayan sözleşme ve bekleyen sipariş bakiyesi, Ar-Ge fikri mülkiyet duvarı ve nitelikli mühendislik ölçeğidir. ${ticker}, yüksek giriş bariyerine sahip iş modeliyle ${gmDisp} brüt marj ve ${ebMDisp} FAVÖK marjı üretirken, ${peerListStr ? `sektör akranları (${peerListStr}) arasında` : 'sektör içinde'} döviz bazlı/enflasyona endeksli gelir yapısı ve ${roicDisp} reel sermaye getirisiyle ayrışmaktadır.`;
+    sectoralEdgeNarrative = `${sectorName} sektöründe şirketleri ayrıştıran en kritik kriter, tekrarlayan sözleşme ve bekleyen sipariş bakiyesi, Ar-Ge fikri mülkiyet duvarı ve nitelikli mühendislik ölçeğidir. ${ticker}, ${ebitdaMargin !== null && ebitdaMargin >= 12 ? `yüksek giriş bariyerine sahip iş modeliyle ${gmDisp} brüt marj ve ${ebMDisp} FAVÖK marjı üretirken` : `${gmDisp} brüt marj ve ${ebMDisp} FAVÖK marjı ile faaliyet gösterirken`}, ${peerListStr ? `sektör akranları (${peerListStr}) arasında` : 'sektör içinde'} döviz bazlı/enflasyona endeksli gelir yapısı ve ${roicDisp} reel sermaye getirisiyle takip edilmektedir.`;
   } else if (sec === 'AVIATION') {
-    sectoralEdgeNarrative = `Havacılık ve ulaştırma sektöründe küresel aktarma merkezi konumu, yüksek yolcu doluluk oranı, kargo gelir çeşitliliği ve birim koltuk maliyeti kontrolü rekabetin anahtarıdır. ${ticker}, gelirlerinin büyük bölümünü döviz bazında kazanırken operasyonel nakit akışını güçlü tutmakta ve küresel/yerel akranlarına kıyasla çok daha cazip FD/FAVÖK (${compEvEbitda !== null && compEvEbitda > 0 ? `${compEvEbitda.toFixed(1)}x` : 'iskontolu'}) çarpanıyla işlem görmektedir.`;
+    const aviationMultClause =
+      compEvEbitda !== null && compEvEbitda > 0 && secEvEbitda !== null && secEvEbitda > 0
+        ? compEvEbitda <= secEvEbitda
+          ? `küresel/yerel akranlarına kıyasla daha cazip FD/FAVÖK (${compEvEbitda.toFixed(1)}x vs Sektör ${secEvEbitda.toFixed(1)}x) çarpanıyla işlem görmektedir.`
+          : `sektör ortalamasının (${secEvEbitda.toFixed(1)}x) üzerinde ${compEvEbitda.toFixed(1)}x FD/FAVÖK çarpanıyla fiyatlanmaktadır.`
+        : `${compEvEbitda !== null && compEvEbitda > 0 ? `${compEvEbitda.toFixed(1)}x FD/FAVÖK` : 'mevcut'} çarpanıyla işlem görmektedir.`;
+    sectoralEdgeNarrative = `Havacılık ve ulaştırma sektöründe küresel aktarma merkezi konumu, yüksek yolcu doluluk oranı, kargo gelir çeşitliliği ve birim koltuk maliyeti kontrolü rekabetin anahtarıdır. ${ticker}, gelirlerinin büyük bölümünü döviz bazında kazanırken ${ocf > 0 ? 'operasyonel nakit akışını pozitif tutmakta' : 'nakit akışı dengesini yönetmeye çalışmakta'} ve ${aviationMultClause}`;
   } else if (sec === 'REIT') {
-    sectoralEdgeNarrative = `GYO sektöründe birçok şirket yalnızca yılda bir kez yapılan yeniden değerleme (kağıt üzerindeki değer artışı) ile kâr yazarken, ${ticker} ${ocf > 0 ? 'gerçek kira ve proje nakit akışı üretimiyle' : 'portföy büyüklüğüyle'} ve ${isNetCash ? 'sıfır net borç (Net Nakit) avantajıyla' : 'kontrollü bilanço kaldıraç yapısıyla'} öne çıkmaktadır. 7524 sayılı kanun kapsamındaki yeni GYO vergi/temettü rejimi altında, düzenli nakit üreten ve borçsuz GYO'lar sektörde pozitif ayrışmaktadır.`;
+    const reitLevClause = isNetCash
+      ? 'sıfır net borç (Net Nakit) avantajıyla'
+      : netDebtToEbitda !== null && netDebtToEbitda <= 2.5
+      ? `kontrollü bilanço kaldıraç yapısıyla (${nbDisp})`
+      : `yüksek finansal kaldıraç yükü (${nbDisp}) altında`;
+    sectoralEdgeNarrative = `GYO sektöründe birçok şirket yalnızca yılda bir kez yapılan yeniden değerleme (kağıt üzerindeki değer artışı) ile kâr yazarken, ${ticker} ${ocf > 0 ? 'gerçek kira ve proje nakit akışı üretimiyle' : 'portföy büyüklüğüyle'} ve ${reitLevClause} izlenmektedir. 7524 sayılı kanun kapsamındaki yeni GYO vergi/temettü rejimi altında, düzenli nakit üreten ve düşük borçlu GYO'lar sektörde pozitif ayrışmaktadır.`;
   } else if (sec === 'HOLDING' || isTfrs10) {
-    sectoralEdgeNarrative = `${isTfrs10 ? 'Girişim sermayesi ve yatırım şirketleri' : 'Holdingler'} arasında fark yaratan temel unsur, solo bilançodaki nakit/borç disiplini ve iştirak portföyünün çeşitliliğidir. ${ticker}, ${isNetCash ? 'solo düzeyde net nakit pozisyonuna sahip olması' : 'dengeli finansal yapısı'} ve ${compPb !== null && compPb > 0 ? `${compPb.toFixed(2)}x PD/DD (PD/NAD)` : 'mevcut NAD'} çarpanıyla yatırımcıya iştirak portföyüne doğrudan ortak olma imkanı sunmaktadır.`;
+    const holdingFinClause = isNetCash
+      ? 'solo düzeyde net nakit pozisyonuna sahip olması'
+      : decisionMode === 'ALMA'
+      ? 'mevcut finansal risk ve değerleme baskısı altında'
+      : 'mevcut solo finansal yapısı';
+    sectoralEdgeNarrative = `${isTfrs10 ? 'Girişim sermayesi ve yatırım şirketleri' : 'Holdingler'} arasında fark yaratan temel unsur, solo bilançodaki nakit/borç disiplini ve iştirak portföyünün çeşitliliğidir. ${ticker}, ${holdingFinClause} ve ${compPb !== null && compPb > 0 ? `${compPb.toFixed(2)}x PD/DD (PD/NAD)` : 'mevcut NAD'} çarpanıyla iştirak portföyü üzerinden değerlenmektedir.`;
   } else {
     const roicEdgeSentence = (roic === null || wacc === null)
       ? `Sermaye verimliliği ve marj gelişimi çeyreklik bilançolar üzerinden izlenmektedir.`
       : isPositiveEva
       ? `Şirketin ${roicDisp} Reel ROIC performansı, sermaye maliyetinin (${waccDisp}) üzerinde kalarak fiyatlama gücünü kanıtlamaktadır.`
       : `Şirketin ${roicDisp} Reel ROIC performansı henüz ${waccDisp}'lik sermaye maliyetinin altında (${formattedEvaPts} puan EVA) seyretmekte olup marj genişlemesi yakından izlenmektedir.`;
-    sectoralEdgeNarrative = `BIST ${sectorName} sektöründe (${peerListStr || 'akran grubu'}) birçok şirket yüksek işletme sermayesi ihtiyacı ve artan kredi faizleri nedeniyle marj daralması yaşarken; ${ticker} ${gmDisp} brüt marj, ${ebMDisp} FAVÖK marjı ve ${isNetCash ? 'Net Nakit bilançosu' : `${nbDisp} disiplini`} ile faaliyet göstermektedir. ${roicEdgeSentence}`;
+    const debtProfileLabel = isNetCash
+      ? 'Net Nakit bilançosu'
+      : netDebtToEbitda !== null && netDebtToEbitda <= 2.0
+      ? `${nbDisp} borçluluk disiplini`
+      : netDebtToEbitda !== null
+      ? `${nbDisp} yüksek borçluluk yükü`
+      : 'mevcut bilanço yapısı';
+    sectoralEdgeNarrative = `BIST ${sectorName} sektöründe (${peerListStr || 'akran grubu'}) birçok şirket yüksek işletme sermayesi ihtiyacı ve artan kredi faizleri nedeniyle marj daralması yaşarken; ${ticker} ${gmDisp} brüt marj, ${ebMDisp} FAVÖK marjı ve ${debtProfileLabel} ile faaliyet göstermektedir. ${roicEdgeSentence}`;
   }
 
   // Sektörel Karşılaştırma Rozetleri
@@ -978,14 +1007,18 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
       ? `Net Nakit bilançonun yüksek faiz ortamında ürettiği finansal gelir katkısı ve olası temettü / kapasite artırım hamlelerinin özkaynak kârlılığını (${roeDisp}) desteklemesi.`
       : `Dezenflasyon sürecinde politika faizlerinde başlayacak kademeli indirim döngüsünün şirketin finansman giderlerini düşürerek ${netMargin !== null && netMargin >= 0 ? `net kâr marjını (${netMarginStr}) hızla genişletmesi` : 'net kârlılığa geçişini desteklemesi'}.`,
     sec === 'RETAIL'
-      ? `Yeni mağaza ve çevrimiçi kanal açılışları ile sepet büyüklüğü artışının negatif işletme sermayesi nakit havuzunu büyütmeye devam etmesi.`
+      ? (hasNegativeWorkingCapitalFloat
+          ? `Yeni mağaza ve çevrimiçi kanal açılışları ile sepet büyüklüğü artışının negatif işletme sermayesi nakit havuzunu büyütmeye devam etmesi.`
+          : `Yeni mağaza ve çevrimiçi kanal açılışları ile sepet büyüklüğü ve stok devir hızı artışının brüt marjı ve işletme nakdini desteklemesi.`)
       : sec === 'INSURANCE'
       ? `Artan poliçe prim üretimiyle büyüyen yatırım portföyünün (${formatMoneyCompact(cashAndInv)}) yüksek TL mevduat ve tahvil getirilerinden güçlü finansal gelir yazmaya devam etmesi.`
       : isTechOrDefense
       ? `Yeni ihracat ve bekleyen sipariş sözleşmelerinin açıklanması ve Ar-Ge tabanlı yüksek marjlı ürünlerin toplam ciro içindeki payının artması.`
       : isTfrs10
       ? `Portföydeki teknoloji ve girişim sermayesi iştiraklerinden yeni bir halka arz, stratejik blok satış veya yüksek çarpanlı yatırım turu gerçekleşmesi.`
-      : `${sectorName} sektöründe (${(compEvEbitda !== null && compEvEbitda > 0 && secEvEbitda !== null && secEvEbitda > 0) ? `${compEvEbitda.toFixed(1)}x FD/FAVÖK vs Sektör ${secEvEbitda.toFixed(1)}x` : `${(compPe !== null && compPe > 0 && secPe !== null && secPe > 0) ? `${compPe.toFixed(1)}x F/K vs Sektör ${secPe.toFixed(1)}x` : 'mevcut çarpanlar'}`}) tarihsel ortalamalara göre oluşan iskonto makasının kapanması ve hedef çarpanlara yakınsama.`
+      : upsidePct !== null && upsidePct >= 5
+      ? `${sectorName} sektöründe (${(compEvEbitda !== null && compEvEbitda > 0 && secEvEbitda !== null && secEvEbitda > 0) ? `${compEvEbitda.toFixed(1)}x FD/FAVÖK vs Sektör ${secEvEbitda.toFixed(1)}x` : `${(compPe !== null && compPe > 0 && secPe !== null && secPe > 0) ? `${compPe.toFixed(1)}x F/K vs Sektör ${secPe.toFixed(1)}x` : 'mevcut çarpanlar'}`}) tarihsel ortalamalara göre oluşan iskonto makasının kapanması ve hedef çarpanlara yakınsama.`
+      : `${sectorName} sektöründe (${(compEvEbitda !== null && compEvEbitda > 0 && secEvEbitda !== null && secEvEbitda > 0) ? `${compEvEbitda.toFixed(1)}x FD/FAVÖK vs Sektör ${secEvEbitda.toFixed(1)}x` : `${(compPe !== null && compPe > 0 && secPe !== null && secPe > 0) ? `${compPe.toFixed(1)}x F/K vs Sektör ${secPe.toFixed(1)}x` : 'mevcut çarpanlar'}`}) operasyonel kâr büyümesiyle mevcut çarpanların dengelenmesi veya hisse fiyatının güvenlik marjı bölgesine çekilmesi.`
   ];
 
   const minSafeEbitdaMargin = ebitdaMargin === null
@@ -1007,7 +1040,13 @@ export function synthesizeInvestmentThesis(input: ThesisSynthesisInput): Synthes
       : `Kronik Negatif EVA Devamı: Reel ROIC'in (${roicDisp}) sermaye maliyetinin (${waccDisp}) altında kalmaya devam ederek özkaynaklarda reel erimeyi derinleştirmesi.`,
     hasShadowHoldingRisk
       ? `Sermaye Tahsisi Riski: Ana faaliyetten üretilen nakdin çekirdek operasyon yerine ilişkili taraflara / finansal yatırımlara aktarılmasının devam etmesi ve nakit dönüşümünün bozulması.`
-      : `Nakit Akışı & İşletme Sermayesi Bozulması: Faaliyet nakit akışının ticari alacak tahsilat sürelerinin uzaması veya stok birikimi nedeniyle negatife dönmesi ${!isNetCash ? `veya Net Borç/FAVÖK rasyosunun (${nbDisp}) 2.50x tehlike sınırını aşması` : 've net nakit tamponunun erimesi'}.`
+      : `Nakit Akışı & İşletme Sermayesi Bozulması: Faaliyet nakit akışının ticari alacak tahsilat sürelerinin uzaması veya stok birikimi nedeniyle negatife dönmesi ${
+          isNetCash
+            ? 've net nakit tamponunun erimesi'
+            : netDebtToEbitda !== null && netDebtToEbitda > 2.5
+            ? `ve halihazırda yüksek seyreden Net Borç/FAVÖK rasyosunun (${nbDisp}) düşürülemeyerek finansman yükünü artırması`
+            : `veya Net Borç/FAVÖK rasyosunun (${nbDisp}) 2.50x tehlike sınırını aşması`
+        }.`
   ];
 
   const sanitizeTurkishChecklistText = (raw: string): string => {

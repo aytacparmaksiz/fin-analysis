@@ -369,5 +369,41 @@ Hesaplanan **268,48 TL** adil değer, güncel **100,00 TL** piyasa fiyatına gö
     assert.ok(mgros.standoutHighlights[1].title.includes('Güçlü İşletme Nakit Üretimi'));
     assert.ok(!/serbest nakde dönüştüğünün teyit|nakit dönüşüm ivmesi teyit/i.test(mgrosProse), `MGROS 620% OCF must not say waiting for cash conversion: ${mgrosProse}`);
     assert.ok(/ROIC/i.test(mgros.headline));
+
+    // C. Yüksek borçlu AL (TAVHL 3.17x), ağır borçlu ALMA perakende (CRFSA 15.5x) ve sektörden primli havacılık (PGSUS 6.1x vs 5.2x)
+    const tavhl = synthesizeInvestmentThesis({
+      ticker: 'TAVHL',
+      decision: 'AL',
+      currentSector: 'AVIATION',
+      officialSectorName: 'Havacılık',
+      currentPrice: 287.75,
+      fairValue: 468.67,
+      discountPct: 62.9,
+      latestData: { revenue: 77_774_984_000, ebitda: 27_065_186_000, ebitda_margin: 34.8, net_income: 9_615_263_000, operating_cash_flow: 16_234_499_000, net_debt: 85_834_379_000 },
+      roic: 10.2,
+      wacc: 8.5,
+      evaSpread: 1.7,
+      marketMultiples: { ev_ebitda: 6.1, sector_averages: { ev_ebitda: 5.2 } },
+    });
+    assert.ok(!/yönetilebilir bir eşikte tutarak/i.test(tavhl.whyActionParagraphs.join(' ')), '3.17x NB/FAVÖK must not be called manageable threshold');
+    assert.ok(!/2\.50x tehlike sınırını aşması/i.test(tavhl.thesisBreakers.join(' ')), 'Already >2.5x NB/FAVÖK must not say if it exceeds 2.50x');
+    assert.ok(!/çok daha cazip FD\/FAVÖK/i.test(tavhl.sectoralEdgeNarrative), '6.1x vs 5.2x sector must not be called much more attractive EV/EBITDA');
+
+    const crfsa = synthesizeInvestmentThesis({
+      ticker: 'CRFSA',
+      decision: 'ALMA',
+      currentSector: 'RETAIL',
+      officialSectorName: 'Gıda & Ticaret Perakende',
+      currentPrice: 120,
+      fairValue: 60,
+      discountPct: -50,
+      latestData: { revenue: 10_000_000_000, ebitda: 500_000_000, ebitda_margin: 5, net_income: -200_000_000, operating_cash_flow: 100_000_000, net_debt: 7_750_000_000 },
+      roic: 2,
+      wacc: 17,
+      evaSpread: -15,
+    });
+    assert.ok(!/banka kredisine ihtiyaç duymadan büyümektedir/i.test(crfsa.sectoralEdgeNarrative), '15.5x ALMA retail must not claim zero-debt growth');
+    assert.ok(!/negatif işletme sermayesi nakit havuzunu büyütmeye devam etmesi/i.test(crfsa.catalysts.join(' ')));
+    assert.ok(!/iskonto makasının kapanması/i.test(crfsa.catalysts.join(' ')));
   });
 });
