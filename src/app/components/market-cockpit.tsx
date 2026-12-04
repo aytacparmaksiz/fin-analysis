@@ -504,8 +504,8 @@ export default function MarketCockpit({
   return (
     <div className="w-full space-y-3">
       {/* ÜST PİYASA ENDEKS VE DÖVİZ ŞERİDİ */}
-      <div className="bg-[#111419] border border-[#20242d] rounded-lg px-4 py-2 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-6 sm:gap-10">
+      <div className="bg-[#111419] border border-[#20242d] rounded-lg px-3 sm:px-4 py-2.5 sm:py-2 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
+        <div className="grid grid-cols-3 gap-x-3 gap-y-2.5 w-full sm:w-auto sm:flex sm:flex-wrap sm:items-center sm:gap-8">
           {(overview?.indices && overview.indices.length > 0
             ? overview.indices
             : [
@@ -522,11 +522,11 @@ export default function MarketCockpit({
             const isUp = (hasChg ? idx.changePct : 0) >= 0;
             const isUsdCommodity = idx.symbol === 'XAU' || idx.symbol === 'XAG';
             return (
-              <div key={idx.symbol} className="flex items-baseline gap-2">
-                <div>
+              <div key={idx.symbol} className="flex items-baseline gap-2 min-w-0">
+                <div className="min-w-0">
                   <div className="text-[10.5px] font-mono text-slate-400">{idx.label}</div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-sm font-mono font-semibold text-white">
+                  <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
+                    <span className="text-xs sm:text-sm font-mono font-semibold text-white">
                       {hasPrice
                         ? `${isUsdCommodity ? '$' : ''}${idx.price.toLocaleString('tr-TR', {
                             minimumFractionDigits: idx.decimals,
@@ -535,7 +535,7 @@ export default function MarketCockpit({
                         : '—'}
                     </span>
                     {hasPrice && hasChg && (
-                      <span className={`text-[11px] font-mono font-semibold ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
+                      <span className={`text-[10.5px] sm:text-[11px] font-mono font-semibold ${isUp ? 'text-emerald-400' : 'text-rose-400'}`}>
                         {isUp ? '+' : ''}%{fmtNum(idx.changePct)}
                       </span>
                     )}
@@ -546,7 +546,7 @@ export default function MarketCockpit({
           })}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="w-full sm:w-auto flex items-center justify-between sm:justify-end gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-[#1d222b]">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-slate-400 bg-[#161a21] px-2.5 py-1 rounded border border-[#232730]">
             <Clock className="w-3 h-3 text-slate-400" />
             <span>BIST 15 dk gecikmeli</span>

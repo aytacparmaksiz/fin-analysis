@@ -198,11 +198,11 @@ export default function SpotlightSearch({
 
   return (
     <div 
-      className="fixed inset-0 z-50 flex items-start justify-center pt-16 sm:pt-20 p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+      className="fixed inset-0 z-50 flex items-start justify-center pt-4 sm:pt-20 p-2.5 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
       onClick={onClose}
     >
       <div 
-        className="fv-modal-panel w-full max-w-xl bg-[#161a22] border border-[#2e3440] rounded-2xl shadow-2xl overflow-hidden divide-y divide-[#282d37]"
+        className="fv-modal-panel w-full max-w-xl max-h-[88dvh] flex flex-col bg-[#161a22] border border-[#2e3440] rounded-2xl shadow-2xl overflow-hidden divide-y divide-[#282d37]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Arama Input Alanı */}
@@ -291,7 +291,7 @@ export default function SpotlightSearch({
         )}
 
         {/* Sonuç Listesi */}
-        <div className="max-h-80 overflow-y-auto p-2 divide-y divide-[#21262d]">
+        <div className="max-h-[60dvh] sm:max-h-80 overflow-y-auto p-2 divide-y divide-[#21262d]">
           {/* Kayıtlı Analizler (Tekilleştirilmiş - Yalnızca En Son Rapor) */}
           {matchedSaved.length > 0 && (
             <div className="py-2">
@@ -334,7 +334,7 @@ export default function SpotlightSearch({
                         }`}>
                           {item.ticker}
                         </span>
-                        <span className="text-xs text-slate-300 truncate max-w-[180px] sm:max-w-[220px]">
+                        <span className="hidden sm:inline text-xs text-slate-300 truncate max-w-[140px] sm:max-w-[220px]">
                           {(item as any).companyName || item.extractedData?.company_name || item.sector || 'BIST'}
                         </span>
                         {item.period && (

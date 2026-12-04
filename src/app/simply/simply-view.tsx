@@ -3381,7 +3381,17 @@ export default function SimplyView({
     <div className="space-y-6 font-sans text-slate-100">
 
       {/* MOBİL VE TABLET İÇİN YATAY SABİT BÖLÜM GEZİNTİ BARI (LG:HIDDEN) */}
-      <div className="lg:hidden sticky top-14 z-30 bg-[#111418]/95 backdrop-blur-md border-b border-[#21262d] -mx-4 px-4 sm:-mx-6 sm:px-6 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x shadow-md">
+      <div className="lg:hidden sticky top-14 z-30 bg-[#111418]/95 backdrop-blur-md border-b border-[#21262d] -mx-3 px-3 sm:-mx-6 sm:px-6 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-pan-x shadow-md">
+        {activeSection !== 'sec-ozet' && (
+          <button
+            type="button"
+            onClick={() => scrollToSection('sec-ozet')}
+            className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-[#1b202b] border border-[#f5c242]/40 text-[11px] font-mono font-bold text-[#f5c242] cursor-pointer"
+          >
+            <span>{report.ticker}</span>
+            {fairValueNum > 0 && <span className="text-slate-300 font-normal">₺{fairValueNum.toFixed(0)}</span>}
+          </button>
+        )}
         {NAVIGATION_ITEMS.map((item) => {
           const isActive = activeSection === item.id;
           const IconComp = item.icon;
@@ -4287,7 +4297,7 @@ export default function SimplyView({
                                 >
                                   i
                                 </button>
-                                <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover/tip:block group-focus-within/tip:block w-72 p-2.5 rounded-xl bg-[#0c1017] border border-slate-700/80 shadow-2xl text-[11px] text-slate-200 z-50 pointer-events-none leading-relaxed">
+                                <div className="absolute right-0 bottom-full mb-1.5 hidden group-hover/tip:block group-focus-within/tip:block w-64 sm:w-72 max-w-[calc(100vw-2.5rem)] p-2.5 rounded-xl bg-[#0c1017] border border-slate-700/80 shadow-2xl text-[11px] text-slate-200 z-50 pointer-events-none leading-relaxed">
                                   <div className="font-semibold text-emerald-400 mb-1 flex items-center gap-1.5 border-b border-white/5 pb-1">
                                     <span className="text-xs">📐</span> Hesaplama Metodolojisi
                                   </div>
@@ -4327,7 +4337,7 @@ export default function SimplyView({
               {/* SVG Radar Görseli & 5 Eksen Kartları */}
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
                 {/* Sol: Dinamik Renkli Organik SVG Snowflake Radarı (6 Kolon) */}
-                <div className="lg:col-span-6 flex flex-col items-center justify-center p-5 sm:p-6 bg-[#1d222e] rounded-2xl border border-[#323a4b] relative min-h-[340px]">
+                <div className="lg:col-span-6 flex flex-col items-center justify-center p-3 sm:p-6 bg-[#1d222e] rounded-2xl border border-[#323a4b] relative min-h-[260px] sm:min-h-[340px]">
                   <SnowflakeRadar
                     axes={snowflake.axes}
                     ticker={report.ticker}
@@ -4767,7 +4777,7 @@ export default function SimplyView({
           {/* BÖLÜM 1: GRAFİKLER (#sec-grafikler)                                     */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Grafik Terminali Hatası">
-          <section id="sec-grafikler" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-grafikler' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-grafikler" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-grafikler' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">1</span>
@@ -5166,7 +5176,7 @@ export default function SimplyView({
           {/* BÖLÜM 2: FİNANSAL TABLOLAR (#sec-tablolar)                              */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Finansal Tablolar Hatası">
-          <section id="sec-tablolar" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-tablolar' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-tablolar" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-tablolar' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">2</span>
@@ -5239,11 +5249,14 @@ export default function SimplyView({
               </div>
 
               {/* Finansal Tablo Grid */}
+              <div className="sm:hidden flex items-center justify-end text-[11px] font-mono text-slate-400">
+                <span>← Dönemler için yana kaydırın →</span>
+              </div>
               <div className="w-full overflow-x-auto [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden border border-[#282d37]/50 rounded-xl touch-pan-x">
                 <table className="w-full text-xs text-left border-collapse font-mono">
                   <thead>
                     <tr className="border-b border-[#282d37] text-slate-400 bg-[#21262d]/90">
-                      <th className="p-3 text-white font-sans font-bold text-xs sm:text-sm min-w-[170px] sm:min-w-[200px] sticky left-0 bg-[#21262d] z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)]">
+                      <th className="p-3 text-white font-sans font-bold text-xs sm:text-sm min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 bg-[#21262d] z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)]">
                         {selectedTableTab === 'bs' && 'Bilanço Kalemleri'}
                         {selectedTableTab === 'is' && 'Gelir Tablosu Kalemleri'}
                         {selectedTableTab === 'cf' && 'Nakit Akışı Kalemleri'}
@@ -5343,7 +5356,7 @@ export default function SimplyView({
                                       : 'hover:bg-[#1f242c]/50'
                                   }`}
                                 >
-                                  <td className={`py-2.5 px-3 pl-6 font-sans text-sm truncate min-w-[170px] sm:min-w-[200px] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
+                                  <td className={`py-2.5 px-3 pl-6 font-sans text-sm truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
                                     highlightedTargetId === `fin-row-${row.key}` ? 'bg-[#332a12] text-[#f5c242] font-bold' : 'bg-[#181b20] text-slate-200 font-normal'
                                   }`} title={row.label}>
                                     {row.label}
@@ -5366,7 +5379,7 @@ export default function SimplyView({
                                     : 'bg-[#1a1e24] hover:bg-[#222832]'
                                 }`}
                               >
-                                <td className={`py-2.5 px-3 font-sans font-bold text-[15px] truncate min-w-[170px] sm:min-w-[200px] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
+                                <td className={`py-2.5 px-3 font-sans font-bold text-[15px] truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
                                   highlightedTargetId === `fin-row-${sec.totalKey}` ? 'bg-[#3b3014] text-[#f5c242]' : 'bg-[#1a1e24] text-white'
                                 }`}>
                                   {sec.totalLabel}
@@ -5389,7 +5402,7 @@ export default function SimplyView({
                                       : 'bg-[#242a35] hover:bg-[#2c3442]'
                                   }`}
                                 >
-                                  <td className="py-3 px-3 font-sans font-extrabold text-[#f5c242] text-base tracking-wide truncate min-w-[170px] sm:min-w-[200px] sticky left-0 bg-[#242a35] z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)]">
+                                  <td className="py-3 px-3 font-sans font-extrabold text-[#f5c242] text-base tracking-wide truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 bg-[#242a35] z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)]">
                                     {sec.grandTotalLabel}
                                   </td>
                                   {visiblePeriods.map((c, colIdx) =>
@@ -5411,7 +5424,7 @@ export default function SimplyView({
                                       : 'bg-[#1a1e24] hover:bg-[#222832]'
                                   }`}
                                 >
-                                  <td className={`py-2.5 px-3 pl-4 font-sans font-semibold text-sm truncate min-w-[170px] sm:min-w-[200px] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
+                                  <td className={`py-2.5 px-3 pl-4 font-sans font-semibold text-sm truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
                                     highlightedTargetId === `fin-row-${sec.extraRow.key}` ? 'bg-[#3b3014] text-[#f5c242]' : 'bg-[#1a1e24] text-slate-200'
                                   }`}>
                                     {sec.extraRow.label}
@@ -5470,7 +5483,7 @@ export default function SimplyView({
                                       : 'hover:bg-[#1f242c]/50'
                                   }`}
                                 >
-                                  <td className={`py-2.5 px-3 pl-6 font-sans text-sm truncate min-w-[170px] sm:min-w-[200px] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
+                                  <td className={`py-2.5 px-3 pl-6 font-sans text-sm truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
                                     highlightedTargetId === `fin-row-${row.key}` ? 'bg-[#332a12] text-[#f5c242] font-bold' : 'bg-[#181b20] text-slate-200 font-normal'
                                   }`} title={row.label}>
                                     {row.label}
@@ -5492,7 +5505,7 @@ export default function SimplyView({
                                     : 'bg-[#1a1e24] hover:bg-[#222832]'
                                 }`}
                               >
-                                <td className={`py-2.5 px-3 font-sans font-bold text-[15px] truncate min-w-[170px] sm:min-w-[200px] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
+                                <td className={`py-2.5 px-3 font-sans font-bold text-[15px] truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
                                   highlightedTargetId === `fin-row-${sec.totalKey}` ? 'bg-[#3b3014] text-[#f5c242]' : 'bg-[#1a1e24] text-white'
                                 }`}>
                                   {sec.totalLabel}
@@ -5514,7 +5527,7 @@ export default function SimplyView({
                                       : 'bg-[#242a35] hover:bg-[#2c3442]'
                                   }`}
                                 >
-                                  <td className="py-3 px-3 font-sans font-extrabold text-[#f5c242] text-base tracking-wide truncate min-w-[170px] sm:min-w-[200px] sticky left-0 bg-[#242a35] z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)]">
+                                  <td className="py-3 px-3 font-sans font-extrabold text-[#f5c242] text-base tracking-wide truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 bg-[#242a35] z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)]">
                                     {sec.grandTotalLabel}
                                   </td>
                                   {visiblePeriods.map((c, colIdx) =>
@@ -5571,7 +5584,7 @@ export default function SimplyView({
                                       : 'hover:bg-[#1f242c]/50'
                                   }`}
                                 >
-                                  <td className={`py-2.5 px-3 pl-6 font-sans text-sm truncate min-w-[170px] sm:min-w-[200px] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
+                                  <td className={`py-2.5 px-3 pl-6 font-sans text-sm truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
                                     highlightedTargetId === `fin-row-${row.key}` ? 'bg-[#332a12] text-[#f5c242] font-bold' : 'bg-[#181b20] text-slate-200 font-normal'
                                   }`} title={row.label}>
                                     {row.label}
@@ -5593,7 +5606,7 @@ export default function SimplyView({
                                     : 'bg-[#1a1e24] hover:bg-[#222832]'
                                 }`}
                               >
-                                <td className={`py-2.5 px-3 font-sans font-bold text-[15px] truncate min-w-[170px] sm:min-w-[200px] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
+                                <td className={`py-2.5 px-3 font-sans font-bold text-[15px] truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
                                   highlightedTargetId === `fin-row-${sec.totalKey}` ? 'bg-[#3b3014] text-[#f5c242]' : 'bg-[#1a1e24] text-white'
                                 }`}>
                                   {sec.totalLabel}
@@ -5648,7 +5661,7 @@ export default function SimplyView({
                                   : 'hover:bg-[#1f242c]/50'
                               }`}
                             >
-                              <td className={`py-2.5 px-3 pl-6 font-sans text-sm truncate min-w-[170px] sm:min-w-[200px] sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
+                              <td className={`py-2.5 px-3 pl-6 font-sans text-sm truncate min-w-[135px] max-w-[150px] sm:min-w-[200px] sm:max-w-none sticky left-0 z-10 shadow-[2px_0_4px_rgba(0,0,0,0.3)] ${
                                 highlightedTargetId === `fin-row-${row.key}`
                                   ? 'bg-[#332a12] text-[#f5c242] font-bold'
                                   : `bg-[#181b20] ${row.isHighlight ? 'font-bold text-white' : 'font-normal text-slate-200'}`
@@ -5688,7 +5701,7 @@ export default function SimplyView({
           {/* BÖLÜM 3: ÇARPANLAR (#sec-carpanlar)                                     */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Çarpan Analizi Hatası">
-          <section id="sec-carpanlar" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-carpanlar' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-carpanlar" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-carpanlar' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">3</span>
@@ -5733,20 +5746,23 @@ export default function SimplyView({
                       <Info className="w-3.5 h-3.5" />
                     </button>
                     {activeInfoPopover === 'zscore' && (
-                      <div className="absolute right-0 top-full mt-2 w-72 sm:w-80 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs text-slate-200 leading-relaxed space-y-1.5">
-                        <div className="font-bold text-[#f5c242] font-sans flex items-center justify-between">
-                          <span>Z-Skor (σ) Ne Anlama Gelir?</span>
-                          <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                      <>
+                        <div className="sm:hidden fixed inset-0 bg-black/50 z-[55]" onClick={() => setActiveInfoPopover(null)} />
+                        <div className="max-sm:fixed max-sm:left-3 max-sm:right-3 max-sm:bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] max-sm:top-auto max-sm:w-auto max-sm:z-[60] sm:absolute sm:right-0 sm:top-full sm:mt-2 sm:w-80 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs text-slate-200 leading-relaxed space-y-1.5">
+                          <div className="font-bold text-[#f5c242] font-sans flex items-center justify-between">
+                            <span>Z-Skor (σ) Ne Anlama Gelir?</span>
+                            <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                          </div>
+                          <p>
+                            Şirketin piyasa çarpanlarının kendi özsermaye kârlılığına (ROE) göre sektör regresyon doğrusundan kaç standart sapma (σ) uzaklaştığını ölçer.
+                          </p>
+                          <div className="text-[11px] font-mono text-slate-400 pt-1 border-t border-[#232936] space-y-0.5">
+                            <div>• <span className="text-emerald-400">&lt; -0.5σ</span>: Sektöre göre iskontolu</div>
+                            <div>• <span className="text-slate-300">-0.5σ ile +1.5σ</span>: Sektörle uyumlu bant</div>
+                            <div>• <span className="text-rose-400">&gt; +1.5σ</span>: Sektöre göre primli fiyatlama</div>
+                          </div>
                         </div>
-                        <p>
-                          Şirketin piyasa çarpanlarının kendi özsermaye kârlılığına (ROE) göre sektör regresyon doğrusundan kaç standart sapma (σ) uzaklaştığını ölçer.
-                        </p>
-                        <div className="text-[11px] font-mono text-slate-400 pt-1 border-t border-[#232936] space-y-0.5">
-                          <div>• <span className="text-emerald-400">&lt; -0.5σ</span>: Sektöre göre iskontolu</div>
-                          <div>• <span className="text-slate-300">-0.5σ ile +1.5σ</span>: Sektörle uyumlu bant</div>
-                          <div>• <span className="text-rose-400">&gt; +1.5σ</span>: Sektöre göre primli fiyatlama</div>
-                        </div>
-                      </div>
+                      </>
                     )}
                   </div>
                 )}
@@ -6201,7 +6217,7 @@ export default function SimplyView({
           {/* BÖLÜM 4: DEĞERLEME (#sec-adildeger)                                     */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Değerleme Panosu Hatası">
-          <section id="sec-adildeger" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-adildeger' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-adildeger" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-adildeger' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">4</span>
@@ -6594,15 +6610,18 @@ export default function SimplyView({
                         </div>
                         <span className="text-slate-400">{brokerTargets.length} Kurum Hedefi</span>
                         {activeInfoPopover === 'refinitiv' && (
-                          <div className="absolute left-0 top-full mt-2 w-80 sm:w-96 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-1.5">
-                            <div className="font-bold text-[#f5c242] flex items-center justify-between">
-                              <span>Refinitiv (LSEG) Konsensüsü Nedir?</span>
-                              <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                          <>
+                            <div className="sm:hidden fixed inset-0 bg-black/50 z-[55]" onClick={() => setActiveInfoPopover(null)} />
+                            <div className="max-sm:fixed max-sm:left-3 max-sm:right-3 max-sm:bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] max-sm:top-auto max-sm:w-auto max-sm:z-[60] sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-96 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-1.5">
+                              <div className="font-bold text-[#f5c242] flex items-center justify-between">
+                                <span>Refinitiv (LSEG) Konsensüsü Nedir?</span>
+                                <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                              </div>
+                              <p>
+                                Refinitiv (LSEG), hisseyi takip eden yerli ve yabancı aracı kurum araştırma masalarının yayımladığı 12 aylık resmi hedef fiyatların ortalamasını, medyanını ve en düşük/en yüksek bantlarını tek veri akışında toplar. Yalnızca gerçek, doğrulanmış kurum verileri gösterilir.
+                              </p>
                             </div>
-                            <p>
-                              Refinitiv (LSEG), hisseyi takip eden yerli ve yabancı aracı kurum araştırma masalarının yayımladığı 12 aylık resmi hedef fiyatların ortalamasını, medyanını ve en düşük/en yüksek bantlarını tek veri akışında toplar. Yalnızca gerçek, doğrulanmış kurum verileri gösterilir.
-                            </p>
-                          </div>
+                          </>
                         )}
                       </div>
 
@@ -6836,15 +6855,18 @@ export default function SimplyView({
                     %{realWaccNum.toFixed(1)}
                   </div>
                   {activeInfoPopover === 'wacc' && (
-                    <div className="absolute left-1/2 -translate-x-1/2 top-full mt-2 w-72 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs text-left font-sans text-slate-200 leading-relaxed space-y-1.5">
-                      <div className="font-bold text-[#f5c242] flex items-center justify-between">
-                        <span>Reel WACC (Fisher) Nedir?</span>
-                        <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                    <>
+                      <div className="sm:hidden fixed inset-0 bg-black/50 z-[55]" onClick={() => setActiveInfoPopover(null)} />
+                      <div className="max-sm:fixed max-sm:left-3 max-sm:right-3 max-sm:bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] max-sm:top-auto max-sm:translate-x-0 max-sm:w-auto max-sm:z-[60] sm:absolute sm:left-1/2 sm:-translate-x-1/2 sm:top-full sm:mt-2 sm:w-72 z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs text-left font-sans text-slate-200 leading-relaxed space-y-1.5">
+                        <div className="font-bold text-[#f5c242] flex items-center justify-between">
+                          <span>Reel WACC (Fisher) Nedir?</span>
+                          <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                        </div>
+                        <p>
+                          Enflasyondan arındırılmış asgari sermaye maliyetidir. Şirketin yatırımcısına enflasyonun üzerinde gerçek değer üretebilmesi için aşması gereken minimum reel getiri eşiğidir (Reel ROIC &gt; Reel WACC ise değer yaratılır).
+                        </p>
                       </div>
-                      <p>
-                        Enflasyondan arındırılmış asgari sermaye maliyetidir. Şirketin yatırımcısına enflasyonun üzerinde gerçek değer üretebilmesi için aşması gereken minimum reel getiri eşiğidir (Reel ROIC &gt; Reel WACC ise değer yaratılır).
-                      </p>
-                    </div>
+                    </>
                   )}
                 </div>
                 <div className="bg-[#1d222e] rounded-xl p-3 text-center border border-[#323a4b]">
@@ -6949,22 +6971,25 @@ export default function SimplyView({
                 </div>
 
                 {showCashQualityExplainer && (
-                  <div className="absolute left-0 top-full mt-2 w-80 sm:w-[28rem] z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-2">
-                    <div className="font-bold text-[#f5c242] flex items-center justify-between">
-                      <span>Kâr ve Nakit Kalitesi Metodolojisi</span>
-                      <button type="button" onClick={() => setShowCashQualityExplainer(false)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
-                    </div>
-                    <p className="text-slate-200">
-                      {earningsQuality.beginnerExplanation}
-                    </p>
-                    <div className="text-[11px] font-mono text-slate-400 pt-1.5 border-t border-[#232936] space-y-1">
-                      <div>• <span className="text-slate-200">Sloan Tahakkuk Oranı</span> = (Net Kâr − OCF) / Toplam Varlıklar</div>
-                      <div>• <span className="text-slate-200">Nakit Dönüşüm Oranı</span> = İşletme Nakit Akışı (OCF) / Net Kâr</div>
-                      <div className="text-slate-400 pt-0.5">
-                        Oran %100&apos;ün üzerindeyse şirket kâğıt üzerindeki kârı fiilen nakde dönüştürüyor demektir.
+                  <>
+                    <div className="sm:hidden fixed inset-0 bg-black/50 z-[55]" onClick={() => setShowCashQualityExplainer(false)} />
+                    <div className="max-sm:fixed max-sm:left-3 max-sm:right-3 max-sm:bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] max-sm:top-auto max-sm:w-auto max-sm:z-[60] sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-[28rem] z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-2">
+                      <div className="font-bold text-[#f5c242] flex items-center justify-between">
+                        <span>Kâr ve Nakit Kalitesi Metodolojisi</span>
+                        <button type="button" onClick={() => setShowCashQualityExplainer(false)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                      </div>
+                      <p className="text-slate-200">
+                        {earningsQuality.beginnerExplanation}
+                      </p>
+                      <div className="text-[11px] font-mono text-slate-400 pt-1.5 border-t border-[#232936] space-y-1">
+                        <div>• <span className="text-slate-200">Sloan Tahakkuk Oranı</span> = (Net Kâr − OCF) / Toplam Varlıklar</div>
+                        <div>• <span className="text-slate-200">Nakit Dönüşüm Oranı</span> = İşletme Nakit Akışı (OCF) / Net Kâr</div>
+                        <div className="text-slate-400 pt-0.5">
+                          Oran %100&apos;ün üzerindeyse şirket kâğıt üzerindeki kârı fiilen nakde dönüştürüyor demektir.
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  </>
                 )}
               </div>
 
@@ -7198,23 +7223,26 @@ export default function SimplyView({
                   </button>
 
                   {activeInfoPopover === 'piotroski' && (
-                    <div className="absolute left-0 top-full mt-2 w-80 sm:w-[28rem] z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-2">
-                      <div className="font-bold text-[#f5c242] flex items-center justify-between">
-                        <span>Piotroski F-Skoru (TMS 29 Uyumlu)</span>
-                        <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
-                      </div>
-                      <p>
-                        Kârlılık (4), Kaldıraç/Likidite (3) ve Operasyonel Verimlilik (2) olmak üzere 9 bilanço testinden oluşur. Değer tuzağı hisselerini sağlıklı şirketlerden ayırmak için kullanılır.
-                      </p>
-                      <div className="text-[11px] font-mono text-slate-400 pt-1.5 border-t border-[#232936] space-y-1">
-                        <div>• <span className="text-emerald-400">7–9 Puan:</span> Güçlü temel ivme</div>
-                        <div>• <span className="text-amber-300">4–6 Puan:</span> Dengeli / nötr görünüm</div>
-                        <div>• <span className="text-rose-400">0–3 Puan:</span> Zayıf finansal trend</div>
-                        <div className="text-cyan-300 pt-0.5">
-                          TMS 29 Koruması: Yıllık değişimler yalnızca aynı muhasebe bazındaki (TMS 29 vs TMS 29) dönemlerle kıyaslanır; baz farkı varsa o kriter değerlendirme dışı bırakılır.
+                    <>
+                      <div className="sm:hidden fixed inset-0 bg-black/50 z-[55]" onClick={() => setActiveInfoPopover(null)} />
+                      <div className="max-sm:fixed max-sm:left-3 max-sm:right-3 max-sm:bottom-[calc(4.5rem+env(safe-area-inset-bottom,0px))] max-sm:top-auto max-sm:w-auto max-sm:z-[60] sm:absolute sm:left-0 sm:top-full sm:mt-2 sm:w-[28rem] z-40 rounded-xl bg-[#11151e] border border-[#384152] p-3.5 shadow-2xl text-xs font-sans text-slate-200 leading-relaxed space-y-2">
+                        <div className="font-bold text-[#f5c242] flex items-center justify-between">
+                          <span>Piotroski F-Skoru (TMS 29 Uyumlu)</span>
+                          <button type="button" onClick={() => setActiveInfoPopover(null)} className="text-slate-400 hover:text-white cursor-pointer">✕</button>
+                        </div>
+                        <p>
+                          Kârlılık (4), Kaldıraç/Likidite (3) ve Operasyonel Verimlilik (2) olmak üzere 9 bilanço testinden oluşur. Değer tuzağı hisselerini sağlıklı şirketlerden ayırmak için kullanılır.
+                        </p>
+                        <div className="text-[11px] font-mono text-slate-400 pt-1.5 border-t border-[#232936] space-y-1">
+                          <div>• <span className="text-emerald-400">7–9 Puan:</span> Güçlü temel ivme</div>
+                          <div>• <span className="text-amber-300">4–6 Puan:</span> Dengeli / nötr görünüm</div>
+                          <div>• <span className="text-rose-400">0–3 Puan:</span> Zayıf finansal trend</div>
+                          <div className="text-cyan-300 pt-0.5">
+                            TMS 29 Koruması: Yıllık değişimler yalnızca aynı muhasebe bazındaki (TMS 29 vs TMS 29) dönemlerle kıyaslanır; baz farkı varsa o kriter değerlendirme dışı bırakılır.
+                          </div>
                         </div>
                       </div>
-                    </div>
+                    </>
                   )}
                 </div>
 
@@ -7454,7 +7482,7 @@ export default function SimplyView({
           {/* BÖLÜM 5: TEMETTÜ (#sec-temettu)                                         */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Temettü Panosu Hatası">
-          <section id="sec-temettu" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-temettu' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-temettu" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-temettu' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">5</span>
@@ -7725,7 +7753,7 @@ export default function SimplyView({
           {/* BÖLÜM 6: YÖNETİM HEDEF KARNESİ (#sec-rehberlik)                          */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Yönetim Hedefleri Hatası">
-          <section id="sec-rehberlik" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-rehberlik" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
             {(() => {
               const qa = liveKapQualitativeAudit || valuationInfo?.qualitative_risk_audit || report.extractedData?.qualitative_risk_audit;
               const cleanKapTargets = Array.isArray(qa?.managementTargets)
@@ -7934,7 +7962,7 @@ export default function SimplyView({
           {/* BÖLÜM 7: YATIRIM TEZİ (#sec-yatirim-tezi)                               */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Yatırım Tezi Panosu Hatası">
-          <section id="sec-yatirim-tezi" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-yatirim-tezi" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3.5 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">7</span>
@@ -8680,7 +8708,7 @@ export default function SimplyView({
           {/* BÖLÜM 8: ANALİZ RAPORU (#sec-analist)                                   */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Değerleme Raporu Hatası">
-          <section id="sec-analist" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-analist" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3.5 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">8</span>
@@ -9173,7 +9201,7 @@ export default function SimplyView({
           {/* BÖLÜM 9: GEÇMİŞ (#sec-gecmis)                                            */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Geçmiş Raporlar Hatası">
-          <section id="sec-gecmis" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-6 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-gecmis" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3 flex-wrap gap-2">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">9</span>

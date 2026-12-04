@@ -120,7 +120,7 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
       onClick={onClose}
     >
       <div 
-        className="fv-modal-panel relative w-full max-w-md bg-[#161a22] border border-[#2e3440] rounded-2xl shadow-2xl overflow-hidden divide-y divide-[#282d37]"
+        className="fv-modal-panel relative w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#161a22] border border-[#2e3440] rounded-2xl shadow-2xl divide-y divide-[#282d37]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Başlık Çubuğu */}
@@ -173,7 +173,7 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
         </div>
 
         {/* Giriş Formu */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+        <form onSubmit={handleSubmit} className="p-4 sm:p-6 space-y-4">
           {error && (
             <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
               {error}

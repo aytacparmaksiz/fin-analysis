@@ -5620,7 +5620,7 @@ export default function ValuationTerminal({
       
       {/* Ana Bölüm */}
       <main id="main-scroll-container" className="theme-canvas flex-1 flex flex-col min-w-0 bg-slate-950">
-        <header className="h-14 border-b border-[#21262d] px-4 sm:px-6 flex items-center justify-between bg-[#111418] sticky top-0 z-40 print:hidden">
+        <header className="h-14 border-b border-[#21262d] px-3 sm:px-6 flex items-center justify-between gap-2 bg-[#111418] sticky top-0 z-40 print:hidden">
           {/* Sol: Logo + SimplyWallSt tarzı Navigasyon Menüsü */}
           <div className="flex items-center gap-2 sm:gap-6 min-w-0">
             <div 
@@ -5738,12 +5738,12 @@ export default function ValuationTerminal({
           </div>
 
           {/* Sağ: Arama Hapı (Ctrl K) + Bildirim + Tema + Kullanıcı Avatar / Giriş */}
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Spotlight Arama Butonu */}
             <button
               type="button"
               onClick={() => setIsSpotlightOpen(true)}
-              className="flex items-center justify-between gap-2 bg-[#181b20] hover:bg-[#1f242c] border border-[#2b313d] hover:border-slate-500 py-1.5 px-3 rounded-full text-xs text-slate-400 transition cursor-pointer w-32 sm:w-48 group"
+              className="flex items-center justify-between gap-1.5 sm:gap-2 bg-[#181b20] hover:bg-[#1f242c] border border-[#2b313d] hover:border-slate-500 py-1.5 px-2.5 sm:px-3 rounded-full text-xs text-slate-400 transition cursor-pointer w-28 sm:w-48 group"
               title="Hızlı Şirket Arama (Ctrl+K)"
             >
               <span className="flex items-center gap-2 min-w-0">
@@ -5807,7 +5807,7 @@ export default function ValuationTerminal({
                         onClick={() => setIsNotificationOpen(false)}
                       />
                       <div 
-                        className="absolute right-0 mt-2 w-80 sm:w-96 bg-[#141820] border border-[#2e3440] rounded-2xl shadow-2xl overflow-hidden z-50 text-xs animate-in fade-in zoom-in-95 duration-150"
+                        className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-auto sm:mt-2 sm:w-96 bg-[#141820] border border-[#2e3440] rounded-2xl shadow-2xl overflow-hidden z-50 text-xs animate-in fade-in zoom-in-95 duration-150"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#101319] border-b border-[#252b36]">
@@ -5943,7 +5943,7 @@ export default function ValuationTerminal({
                     onClick={() => setIsUserMenuOpen(false)}
                   />
                   <div 
-                    className="absolute right-0 mt-2 w-56 bg-[#161a22] border border-[#2e3440] rounded-xl shadow-2xl p-2 z-50 text-xs divide-y divide-[#282d37] animate-in fade-in zoom-in-95 duration-150"
+                    className="absolute right-0 mt-2 w-56 max-w-[calc(100vw-1.5rem)] bg-[#161a22] border border-[#2e3440] rounded-xl shadow-2xl p-2 z-50 text-xs divide-y divide-[#282d37] animate-in fade-in zoom-in-95 duration-150"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <div className="p-2.5">
@@ -6015,8 +6015,8 @@ export default function ValuationTerminal({
         </header>
 
         <div className={step === 'cockpit'
-          ? 'px-3 sm:px-4 py-3 pb-24 md:pb-4 w-full space-y-3'
-          : 'p-3 sm:p-6 pb-24 md:pb-6 w-full max-w-[1600px] mx-auto space-y-5'
+          ? 'px-3 sm:px-4 py-3 pb-mobile-safe md:pb-4 w-full space-y-3'
+          : 'p-3 sm:p-6 pb-mobile-safe md:pb-6 w-full max-w-[1600px] mx-auto space-y-5'
         }>
 
           {/* KOKPİT / RAPOR GEÇİŞLERİNDE KÜRESEL ANALİZ İLERLEME ÇUBUĞU */}
@@ -10121,30 +10121,30 @@ export default function ValuationTerminal({
                 return (
                   <div className="space-y-3">
                     {/* 1. SABİT PORTFÖY ÖZET KARTI (Mevcut / Maliyet / Kâr-Zarar) */}
-                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                      <div className="bg-[#151821] border border-[#232834] rounded-xl px-4 py-3">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3 sm:px-4 sm:py-3 min-w-0">
                         <div className="text-[11px] font-sans text-slate-400">Mevcut Portföy</div>
-                        <div className="mt-1 text-base font-mono font-semibold text-white tabular-nums">
+                        <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-white tabular-nums break-words">
                           {formatTryInt(allocResult.existingPortfolioValueTry)}
                         </div>
                         <div className="text-[10.5px] font-mono text-slate-500 mt-0.5">
                           {collectionAll.length} hisse
                         </div>
                       </div>
-                      <div className="bg-[#151821] border border-[#232834] rounded-xl px-4 py-3">
+                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3 sm:px-4 sm:py-3 min-w-0">
                         <div className="text-[11px] font-sans text-slate-400">Toplam Maliyet</div>
-                        <div className="mt-1 text-base font-mono font-semibold text-slate-200 tabular-nums">
+                        <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-slate-200 tabular-nums break-words">
                           {showPnl ? formatTryInt(holdingsPnlSummary.cost) : '—'}
                         </div>
                         <div className="text-[10.5px] font-sans text-slate-500 mt-0.5">
                           {showPnl ? `${holdingsPnlSummary.tracked} pozisyon takip ediliyor` : 'Alış fiyatı girerek takip edin'}
                         </div>
                       </div>
-                      <div className="bg-[#151821] border border-[#232834] rounded-xl px-4 py-3">
+                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3 sm:px-4 sm:py-3 min-w-0">
                         <div className="text-[11px] font-sans text-slate-400">Toplam Kâr / Zarar</div>
                         {showPnl ? (
                           <>
-                            <div className={`mt-1 text-base font-mono font-semibold tabular-nums ${holdingsPnlSummary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                            <div className={`mt-1 text-sm sm:text-base font-mono font-semibold tabular-nums break-words ${holdingsPnlSummary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                               {holdingsPnlSummary.pnl >= 0 ? '+' : '-'}{formatTryInt(Math.abs(holdingsPnlSummary.pnl))}
                             </div>
                             <div className={`text-[11px] font-mono font-medium tabular-nums mt-0.5 ${holdingsPnlSummary.pnl >= 0 ? 'text-emerald-400/80' : 'text-rose-400/80'}`}>
@@ -10153,14 +10153,14 @@ export default function ValuationTerminal({
                           </>
                         ) : (
                           <>
-                            <div className="mt-1 text-base font-mono font-semibold text-slate-500">—</div>
+                            <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-slate-500">—</div>
                             <div className="text-[10.5px] font-sans text-slate-500 mt-0.5">Lot ve alış fiyatı bekleniyor</div>
                           </>
                         )}
                       </div>
-                      <div className="bg-[#151821] border border-[#232834] rounded-xl px-4 py-3">
+                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3 sm:px-4 sm:py-3 min-w-0">
                         <div className="text-[11px] font-sans text-slate-400">Hedef Değer (Adil)</div>
-                        <div className="mt-1 text-base font-mono font-semibold text-slate-200 tabular-nums">
+                        <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-slate-200 tabular-nums break-words">
                           {allocResult.impliedPortfolioFairValueTry > 0 ? formatTryInt(allocResult.impliedPortfolioFairValueTry) : '—'}
                         </div>
                         {allocResult.existingPortfolioValueTry > 0 && allocResult.impliedPortfolioFairValueTry > 0 ? (
@@ -12890,7 +12890,7 @@ export default function ValuationTerminal({
       {compareTickers.length > 0 && !isCompareModalOpen && (
         <div
           data-testid="fv-compare-tray"
-          className="fixed bottom-16 md:bottom-5 left-1/2 -translate-x-1/2 z-[55] bg-[#131722]/95 backdrop-blur-md border border-cyan-500/40 rounded-2xl px-3.5 py-2.5 shadow-2xl flex items-center gap-3 flex-wrap max-w-[95vw]"
+          className="fixed bottom-[calc(4.25rem+env(safe-area-inset-bottom,0px))] md:bottom-5 left-1/2 -translate-x-1/2 z-[55] bg-[#131722]/95 backdrop-blur-md border border-cyan-500/40 rounded-2xl px-3 sm:px-3.5 py-2 sm:py-2.5 shadow-2xl flex items-center justify-between sm:justify-start gap-2 sm:gap-3 flex-wrap w-[calc(100vw-1.5rem)] sm:w-auto max-w-[95vw]"
         >
           <div className="flex items-center gap-1.5 text-xs font-mono font-bold text-cyan-400">
             <Scale className="w-4 h-4 shrink-0" />
@@ -12944,7 +12944,7 @@ export default function ValuationTerminal({
         >
           <div
             data-testid="fv-compare-modal"
-            className="fv-modal-panel bg-[#12151c] border border-[#2e3440] rounded-2xl w-full max-w-5xl max-h-[88vh] flex flex-col overflow-hidden shadow-2xl"
+            className="fv-modal-panel bg-[#12151c] border border-[#2e3440] rounded-2xl w-full max-w-5xl max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-3 px-5 py-3.5 bg-[#101319] border-b border-[#232834]">
@@ -13083,7 +13083,7 @@ export default function ValuationTerminal({
       {/* MOBİL ALT SABİT NAVİGASYON BARI (MD:HIDDEN) */}
       <nav 
         aria-label="Mobil Ana Menü"
-        className="fixed bottom-0 left-0 right-0 z-50 bg-[#111418]/95 backdrop-blur-md border-t border-[#21262d] flex items-center justify-start sm:justify-around overflow-x-auto no-scrollbar gap-0.5 py-1.5 px-2 pb-safe md:hidden select-none shadow-2xl"
+        className="fixed bottom-0 left-0 right-0 z-50 bg-[#111418]/95 backdrop-blur-md border-t border-[#21262d] flex items-center justify-start sm:justify-around overflow-x-auto touch-pan-x no-scrollbar gap-0.5 py-1.5 px-2 pb-safe md:hidden select-none shadow-2xl"
       >
         <button
           type="button"

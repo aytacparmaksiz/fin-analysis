@@ -187,9 +187,9 @@ export default function SnowflakeRadar({
   return (
     <div className={`relative flex items-center justify-center select-none ${className}`}>
       <svg
-        viewBox="0 0 280 280"
+        viewBox={showLabels ? "-32 0 344 280" : "0 0 280 280"}
         style={{ width: '100%', maxWidth: typeof size === 'number' ? `${size}px` : size, height: 'auto' }}
-        className="overflow-visible"
+        className="max-w-full h-auto"
       >
         <defs>
           {/* Organik Snowflake Glow Filtresi */}
