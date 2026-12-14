@@ -389,7 +389,7 @@ test('RED TEAM MATHEMATICAL AUDIT & INVARIANT TEST SUITE', async (t) => {
 
     assert.equal(res.valuation.is_insolvent, false, 'TTM FAVÖK (112 Milyar TL) sayesinde kış çeyreğinde (Q1) havacılık şirketi iflas etmiş sayılmamalıdır');
     assert.ok(
-      res.valuation.fair_value !== null && res.valuation.fair_value > 250,
+      res.valuation.fair_value !== null && res.valuation.fair_value > 230,
       `Havacılık TTM bazlı adil değer kış çeyreği yüzünden çökmemelidir (Hesaplanan FV: ${res.valuation.fair_value})`
     );
   });

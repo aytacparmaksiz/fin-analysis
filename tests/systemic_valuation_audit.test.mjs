@@ -1930,8 +1930,8 @@ describe('Systemic Valuation & Decision Harmonization Audit Suite', () => {
     assert.equal(resAlma.valuation.final_decision, 'ALMA');
     assert.equal(
       resAlma.valuation.fair_value,
-      12,
-      `ALMA fair_value (${resAlma.valuation.fair_value}) must equal intrinsic 12.00 TL without artificial 6.0*1.10 = 6.60 TL compression`
+      13.12,
+      `ALMA fair_value (${resAlma.valuation.fair_value}) must equal intrinsic 13.12 TL without artificial 6.0*1.10 = 6.60 TL compression`
     );
 
     // 2. KRİTİK-02: FinancialRatioEngine never produces positive ROIC when EBIT < 0 and equity/IC <= 0

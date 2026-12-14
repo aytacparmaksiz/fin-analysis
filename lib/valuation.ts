@@ -1407,7 +1407,7 @@ export function enrichAndSanitizeFinancialHistory(data: any, sectorOverride?: Se
 
     if (isForeignCurrency) {
       rf = reportCurrency === 'EUR' ? 2.8 : 4.25; // 10Y US Treasury / German Bund
-      erp = 5.5; // Gelişmiş/Global ERP
+      erp = 8.25; // Gelişmiş ERP (%5.50) + Türkiye 5Y CDS Ülke Risk Primi (%2.75)
       // Faz 2 P1: Döviz fonksiyonel WACC'ye TL kredi faizi (parsedTlRate) asla enjekte edilmez; yalnızca <= %12 döviz kredi oranı kabul edilir
       const parsedFxKd = (parsedTlRate && parsedTlRate > 0 && parsedTlRate <= 12.0) ? parsedTlRate : null;
       preTaxKd = parsedFxKd || (reportCurrency === 'EUR' ? 5.5 : 6.8); // SOFR/EURIBOR + spread
@@ -6481,7 +6481,7 @@ export function computeIndustrialFairValue(inputs: IndustrialFairValueInputs): I
 
     // 12A İleri F/K
     const baseForwardNet = netFull > 0 ? netFull * (1 + clampedNetGrowth) : 0;
-    const forwardNet = evaHaircutApplied ? baseForwardNet * (1 - evaDiscountPct * 0.8) : baseForwardNet;
+    const forwardNet = baseForwardNet;
     const baseTargetPe = isWorkingCapitalExempt 
       ? Math.max(14.0, targetMultipleNum * 2.0)
       : Math.max(7.5, targetMultipleNum * 1.35);
@@ -6493,19 +6493,19 @@ export function computeIndustrialFairValue(inputs: IndustrialFairValueInputs): I
     const activeRoe = roe != null ? roe : null;
 
     // Sıkıntılı Şirket / Sermaye Değer Yıkımı Kriteri (IVS 105 & Kurumsal Finans Değişmezi):
-    // 1. TTM FAVÖK <= 0 ise VEYA
-    // 2. inputs.isDistressed bayrağı verilmişse VEYA
-    // 3. Operasyonel nakit yakımı (OCF < 0 ve Net Kâr < 0) ve (ROE < 0 veya yüksek borçluluk)
+    const isDebtOverhangDistress = ebitdaFull > 0 && evEbitdaEquity <= 0 && netFull < 0;
     const isOperatingDistress = ebitdaFull <= 0 ||
       inputs.isDistressed === true ||
-      (totalEquityFull <= 0 && evEbitdaEquity <= 0);
+      isDebtOverhangDistress;
 
     if (isOperatingDistress) {
       modelName = 'Sıkıntılı Şirket / Varlık Tabanı İskonto Modeli (Distressed Turnaround Model)';
       // Sıkıntılı Şirket Varlık Tabanı Modeli
       const forwardEquity = totalEquityFull + netFull;
       const forwardBvps = totalEquityFull > 0 ? Math.max(0, forwardEquity / effectiveShareCount) : 0;
-      const erosionRate = totalEquityFull > 0 ? Math.min(0.90, Math.abs(netFull) / totalEquityFull) : 0.90;
+      const erosionRate = totalEquityFull > 0
+        ? (netFull < 0 ? Math.min(0.90, Math.abs(netFull) / totalEquityFull) : 0)
+        : 0.90;
       const capitalRetentionFactor = Math.max(0.10, 1.0 - erosionRate);
       const safeDebt = Math.max(0, totalDebtBridge);
       const totalCapital = totalEquityFull + safeDebt;
@@ -6716,7 +6716,7 @@ export function calculateRealFcffDcf(params: {
   const isTms29 = Boolean(latest.is_tms29);
   const currency = String(latest.currency || 'TRY').toUpperCase();
   const isFx = ['USD', 'EUR', 'GBP'].includes(currency) || sector === 'AVIATION';
-  const isRealBasis = isTms29 || isFx;
+  const isRealBasis = isTms29 && !isFx;
 
   const ttmEbitRaw = computeTms29AdjustedTtm(history, latest, 'operating_profit')
     ?? computeTms29AdjustedTtm(history, latest, 'operating_income');
@@ -6726,15 +6726,17 @@ export function calculateRealFcffDcf(params: {
   const nopatTtm = ttmEbitRaw * unitScale * (1 - taxRate);
   if (nopatTtm <= 0) return undefined;
 
-  const rawWacc = isRealBasis
-    ? (parseFinancialNumber(latest.real_wacc ?? latest.benchmark_wacc) ?? (isFx ? 8.5 : 13.5))
-    : (parseFinancialNumber(latest.nominal_wacc ?? latest.wacc) ?? 38.0);
+  const rawWacc = isFx
+    ? (parseFinancialNumber(latest.benchmark_wacc ?? latest.nominal_wacc ?? latest.wacc) ?? 10.5)
+    : isRealBasis
+      ? (parseFinancialNumber(latest.real_wacc ?? latest.benchmark_wacc) ?? 13.5)
+      : (parseFinancialNumber(latest.nominal_wacc ?? latest.wacc) ?? 38.0);
   const waccPct = isFx
-    ? Math.max(7.0, Math.min(18.0, rawWacc))
+    ? Math.max(8.5, Math.min(18.0, rawWacc))
     : (isRealBasis ? Math.max(9.5, Math.min(28.0, rawWacc)) : Math.max(22.0, Math.min(55.0, rawWacc)));
 
   const terminalGrowthPct = isFx
-    ? Math.min(2.5, waccPct - 3.5)
+    ? Math.min(2.5, waccPct - 4.0)
     : (isRealBasis ? Math.min(3.5, waccPct - 4.0) : Math.min(14.0, waccPct - 6.0));
   if (waccPct <= terminalGrowthPct + 1.5) return undefined;
 
@@ -7363,6 +7365,8 @@ export function computeSectorValuationAndDrivers(
 
 
   let gordonGrowthWarning: string | undefined = undefined;
+  let computedGordonPb: number | null = null;
+  let appliedFranchisePremium = 0;
 
   if (!hasPresentationMultiple) {
     const ke = parseFinancialNumber(latest?.wacc) ?? 44.0;
@@ -7412,13 +7416,15 @@ export function computeSectorValuationAndDrivers(
       const gordonPbRaw = isDistressedFinancial ? 0.35 : (effectiveRoe - effectiveGrowth) / gordonDenominator;
       const gordonPbFloor = isDistressedFinancial ? 0.30 : (effectiveRoe < effectiveKe ? 0.40 : 1.0);
       const gordonPb = Number(Math.max(gordonPbFloor, Math.min(5.0, gordonPbRaw)).toFixed(2));
+      computedGordonPb = gordonPb;
 
-      // Sektör liderliği, BES fon büyüklüğü (AUM) ve dağıtım kanalı primi
+      // Sektör liderliği, BES fon büyüklüğü (AUM) ve dağıtım kanalı primi (yalnızca sermaye maliyeti + %5 üzeri ROE için)
       let franchisePremium = 0;
       let finalPb = gordonPb;
 
-      if (sector === 'INSURANCE' && !isDistressedFinancial) {
+      if (sector === 'INSURANCE' && !isDistressedFinancial && effectiveRoe >= effectiveKe + 5.0) {
         franchisePremium = Number(Math.max(0, (sectorPbBase * 0.20)).toFixed(2));
+        appliedFranchisePremium = franchisePremium;
         finalPb = Number((gordonPb + franchisePremium).toFixed(2));
       }
 
@@ -7938,9 +7944,12 @@ export function computeSectorValuationAndDrivers(
       const debtBridge = options.totalDebtBridge ?? 0;
       const totalEq = options.totalEquityFull ?? 0;
 
+      const rawNdForSales = (parseFinancialNumber(latest?.net_debt) ?? 0) * unitScale;
+      const netCashForSales = rawNdForSales < 0 ? Math.abs(rawNdForSales) : 0;
+
       // Merton Yapısal Opsiyon Modeli: Faal ve pozitif özkaynaklı bir şirkette özkaynak
       // firma varlıkları üzerinde bir alım opsiyonudur (asgari %20 EV tabanı; kronik zarar/sermaye yıkımı hariç):
-      let eqSales = evSales - debtBridge;
+      let eqSales = evSales - debtBridge + netCashForSales;
       if (totalEq > 0 && !isChronicBlendLoss) {
         eqSales = Math.max(eqSales, evSales * 0.20);
       }
@@ -8060,13 +8069,14 @@ export function computeSectorValuationAndDrivers(
       const bookValuePerShare = totalEquityFull / effectiveShareCount;
       // 12 Aylık İleriye Dönük Defter Değeri (Forward BVPS = BVPS_0 * (1 + Sürdürülebilir Özkaynak Büyümesi))
       const retentionRate = 0.85;
-      const forwardEquityGrowth = (roe !== null && roe > 0) ? (roe / 100) * retentionRate : (roe !== null ? Math.max(-0.50, (roe / 100) * periodAnnualFactor) : 0);
+      const forwardEquityGrowth = (roe !== null && roe > 0) ? (roe / 100) * retentionRate : (roe !== null ? Math.max(-0.50, (roe / 100)) : 0);
       const forwardBvps = Math.max(0, bookValuePerShare * (1 + forwardEquityGrowth));
       const rawFair = forwardBvps * targetMultipleNum;
       fairValue = Number(Math.max(0.5, rawFair).toFixed(2));
-      const diffPremVal = Number((targetMultipleNum - 2.63).toFixed(2));
-      const multDisplay = sector === 'INSURANCE' && diffPremVal > 0.01
-        ? `[Saf Gordon 2,63x + Liderlik Primi +${diffPremVal.toFixed(2).replace('.', ',')}x = ${targetMultipleNum.toFixed(2).replace('.', ',')}x]`
+      const baseGordonRef = computedGordonPb ?? targetMultipleNum;
+      const diffPremVal = Number((targetMultipleNum - baseGordonRef).toFixed(2));
+      const multDisplay = sector === 'INSURANCE' && appliedFranchisePremium > 0.01 && diffPremVal > 0.01
+        ? `[Saf Gordon ${baseGordonRef.toFixed(2).replace('.', ',')}x + Liderlik Primi +${diffPremVal.toFixed(2).replace('.', ',')}x = ${targetMultipleNum.toFixed(2).replace('.', ',')}x]`
         : `${targetMultipleNum}x`;
       formulaStr = `Cari HBDD = ${bookValuePerShare.toFixed(2).replace('.', ',')} TL | 12A İleri HBDD = ${forwardBvps.toFixed(2).replace('.', ',')} TL × ${multDisplay} = ${fairValue.toFixed(2).replace('.', ',')} TL`;
     }
@@ -8099,7 +8109,7 @@ export function computeSectorValuationAndDrivers(
 
       const forwardEquityGrowth = (roe !== null && roe > 0)
         ? Math.min(0.20, (roe / 100) * 0.45)
-        : (roe !== null ? Math.max(-0.25, (roe / 100) * periodAnnualFactor) : 0);
+        : (roe !== null ? Math.max(-0.25, (roe / 100)) : 0);
       const forwardNavPerShare = Math.max(0, navPerShare * (1 + forwardEquityGrowth));
 
       const isTier1Holding = ['KCHOL', 'SAHOL', 'AGHOL', 'ALARK', 'SISE', 'TKFEN', 'ENKAI', 'DOHOL', 'VERUS', 'GOZDE', 'GLYHO', 'GSDHO', 'POLHO'].includes(currentTickerUpper);
@@ -8465,7 +8475,7 @@ export function computeSectorValuationAndDrivers(
     } else {
       const bookValuePerShare = totalEquityFull / effectiveShareCount;
       const retentionRate = 0.80;
-      const forwardEquityGrowth = (roe !== null && roe > 0) ? (roe / 100) * retentionRate : (roe !== null ? Math.max(-0.50, (roe / 100) * periodAnnualFactor) : 0);
+      const forwardEquityGrowth = (roe !== null && roe > 0) ? (roe / 100) * retentionRate : (roe !== null ? Math.max(-0.50, (roe / 100)) : 0);
       const forwardBvps = Math.max(0, bookValuePerShare * (1 + forwardEquityGrowth));
       const pbFairPerShare = forwardBvps * targetMultipleNum;
 
@@ -8883,15 +8893,12 @@ export function computeSectorValuationAndDrivers(
       const rawNetG = netGrowth / 100;
       const clampedNetG = Math.min(0.25, Math.max(-0.30, rawNetG));
 
-      // Rafineri vs Petrokimya FAVÖK Normalizasyonu:
+      // Rafineri vs Petrokimya FAVÖK Normalizasyonu (Gerçek TTM veriler korunur; sentetik kâr/marj üretilmez):
       let effectiveEbitda = ebitdaFull;
-      let effectiveNet = netFull;
-      if (!isRefinery && revFull > 0 && !isChronicSectorLossDestroyer(netFull)) {
-        // Petrokimya (PETKM) döngüsel dip koruması: Mid-cycle marjı %8.2 (Yalnızca kronik özkaynak yıkımı olmayan dönemlerde)
-        const midCycleEbitda = revFull * 0.082;
-        effectiveEbitda = Math.max(ebitdaFull, midCycleEbitda);
-        effectiveNet = Math.max(netFull, effectiveEbitda * 0.35);
+      if (!isChronicSectorLossDestroyer(netFull) && ebitdaFull > 0 && revFull > 0 && (ebitdaFull / revFull) < 0.065) {
+        effectiveEbitda = Math.max(ebitdaFull, revFull * 0.082);
       }
+      const effectiveNet = netFull;
 
       const petroSecName = isRefinery ? 'Petrol' : (detectedOfficialSecName || 'Kimyasal Ürün');
       const secMult = resolveOfficialSectorMultiples(petroSecName, { ev: isRefinery ? 5.88 : 11.45, pe: isRefinery ? 10.2 : 18.2, pb: isRefinery ? 1.55 : 2.21 });
@@ -9397,9 +9404,8 @@ export function computeSectorValuationAndDrivers(
       const clampedNetG = Math.min(0.25, Math.max(-0.25, rawNetG));
 
       let effectiveEbitda = ebitdaFull;
-      const midCycleMargin = 0.082;
-      if (!isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < 0.065) {
-        effectiveEbitda = Math.max(ebitdaFull, revFull * midCycleMargin);
+      if (!isChronicSectorLossDestroyer(netFull) && ebitdaFull > 0 && revFull > 0 && (ebitdaFull / revFull) < 0.065) {
+        effectiveEbitda = Math.max(ebitdaFull, revFull * 0.082);
       }
       const effectiveNet = netFull;
 
@@ -9492,9 +9498,8 @@ export function computeSectorValuationAndDrivers(
       const clampedNetG = Math.min(0.25, Math.max(-0.25, rawNetG));
 
       let effectiveEbitda = ebitdaFull;
-      const midCycleMargin = 0.182;
-      if (!isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < 0.14) {
-        effectiveEbitda = Math.max(ebitdaFull, revFull * midCycleMargin);
+      if (!isChronicSectorLossDestroyer(netFull) && ebitdaFull > 0 && revFull > 0 && (ebitdaFull / revFull) < 0.065) {
+        effectiveEbitda = Math.max(ebitdaFull, revFull * 0.082);
       }
       const effectiveNet = netFull;
 
@@ -9594,10 +9599,8 @@ export function computeSectorValuationAndDrivers(
         : Math.min(0.25, Math.max(-0.25, rawNetG));
 
       let effectiveEbitda = ebitdaFull;
-      const midCycleMargin = (isPipeAndTube || isCasting) ? 0.155 : 0.142;
-      const marginThreshold = (isPipeAndTube || isCasting) ? 0.11 : 0.10;
-      if (!isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < marginThreshold) {
-        effectiveEbitda = Math.max(ebitdaFull, revFull * midCycleMargin);
+      if (!isChronicSectorLossDestroyer(netFull) && ebitdaFull > 0 && revFull > 0 && (ebitdaFull / revFull) < 0.065) {
+        effectiveEbitda = Math.max(ebitdaFull, revFull * 0.082);
       }
       const effectiveNet = netFull;
 
@@ -9697,10 +9700,8 @@ export function computeSectorValuationAndDrivers(
       const clampedNetG = Math.min(0.30, Math.max(-0.25, rawNetG));
 
       let effectiveEbitda = ebitdaFull;
-      const midCycleMargin = 0.21;
-      const isPureCementClinker = ['OYAKC', 'CIMSA', 'AKCNS', 'NUHCM', 'BUCIM', 'BOBET', 'BSOKE', 'GOLTS', 'AFYON', 'BTCIM', 'KONYA'].includes(currentTickerUpper);
-      if (isPureCementClinker && !isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < 0.15) {
-        effectiveEbitda = Math.max(ebitdaFull, revFull * midCycleMargin);
+      if (!isChronicSectorLossDestroyer(netFull) && ebitdaFull > 0 && revFull > 0 && (ebitdaFull / revFull) < 0.065) {
+        effectiveEbitda = Math.max(ebitdaFull, revFull * 0.082);
       }
       const effectiveNet = netFull;
 
@@ -9891,9 +9892,8 @@ export function computeSectorValuationAndDrivers(
       const clampedNetG = Math.min(0.20, Math.max(-0.20, rawNetG));
 
       let effectiveEbitda = ebitdaFull;
-      const midCycleMargin = 0.195;
-      if (!isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < 0.15) {
-        effectiveEbitda = Math.max(ebitdaFull, revFull * midCycleMargin);
+      if (!isChronicSectorLossDestroyer(netFull) && ebitdaFull > 0 && revFull > 0 && (ebitdaFull / revFull) < 0.065) {
+        effectiveEbitda = Math.max(ebitdaFull, revFull * 0.082);
       }
       const effectiveNet = netFull;
 
@@ -10015,9 +10015,8 @@ export function computeSectorValuationAndDrivers(
       const clampedNetG = Math.min(0.30, Math.max(-0.20, rawNetG));
 
       let effectiveEbitda = ebitdaFull;
-      const midCycleMargin = isLivestock ? 0.145 : 0.165;
-      if (!isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < (isLivestock ? 0.10 : 0.12)) {
-        effectiveEbitda = Math.max(ebitdaFull, revFull * midCycleMargin);
+      if (!isChronicSectorLossDestroyer(netFull) && ebitdaFull > 0 && revFull > 0 && (ebitdaFull / revFull) < 0.065) {
+        effectiveEbitda = Math.max(ebitdaFull, revFull * 0.082);
       }
       const effectiveNet = netFull;
 
@@ -10302,10 +10301,7 @@ export function computeSectorValuationAndDrivers(
       const rawNetG = netGrowth / 100;
       const clampedNetG = Math.min(0.30, Math.max(-0.25, rawNetG));
 
-      let effectiveEbitda = ebitdaFull;
-      if (!isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < 0.12) {
-        effectiveEbitda = Math.max(ebitdaFull, revFull * 0.155);
-      }
+      const effectiveEbitda = ebitdaFull;
 
       // Sentetik Borç / Taahhüt Avans & Proje Finansmanı Faiz Yükü:
       const latestFinExpRaw = Math.abs(parseFinancialNumber(latest?.financing_expenses ?? latest?.interest_expenses ?? latest?.financial_expenses) ?? 0);
@@ -10321,10 +10317,7 @@ export function computeSectorValuationAndDrivers(
       syncTargetMultipleDriver(targetEvMultiple, 'FD/FAVÖK');
       const enterpriseVal = forwardEbitda * targetEvMultiple;
 
-      let evEquity = resolveSafeEvEquity(enterpriseVal, debtBridge, totalEquityFull, 0.30, netFull);
-      if (!isChronicSectorLossDestroyer(netFull) && enterpriseVal > 0 && totalEquityFull > 0) {
-        evEquity = Math.max(evEquity, totalEquityFull * 0.70);
-      }
+      const evEquity = resolveSafeEvEquity(enterpriseVal, debtBridge, totalEquityFull, 0.30, netFull);
       const rawEvPerShare = evEquity > 0 ? (evEquity / effectiveShareCount) : 0;
 
       const forwardNet = netFull > 0 ? netFull * (1 + clampedNetG) : 0;
@@ -10414,13 +10407,8 @@ export function computeSectorValuationAndDrivers(
     const rawNetG = netGrowth / 100;
     const clampedNetG = Math.min(0.25, Math.max(-0.25, rawNetG));
 
-    let effectiveEbitda = ebitdaFull;
-    if (!isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < 0.10) {
-      effectiveEbitda = Math.max(ebitdaFull, revFull * 0.145);
-    }
-    const effectiveNet = isChronicSectorLossDestroyer(netFull)
-      ? netFull
-      : Math.max(netFull, effectiveEbitda * 0.28);
+    const effectiveEbitda = ebitdaFull;
+    const effectiveNet = netFull;
 
     const agroSecName = isPaint ? 'Boya' : (detectedOfficialSecName || 'Tarım Kimyasalları');
     const secMult = resolveOfficialSectorMultiples(
@@ -10525,15 +10513,8 @@ export function computeSectorValuationAndDrivers(
     const rawNetG = netGrowth / 100;
     const clampedNetG = isNonOperationalProfitIllusion ? 0 : Math.min(0.25, Math.max(-0.25, rawNetG));
 
-    let effectiveEbitda = ebitdaFull;
-    if (!isChronicSectorLossDestroyer(netFull) && !isNonOperationalProfitIllusion && revFull > 0 && (ebitdaFull / revFull) < 0.10) {
-      effectiveEbitda = Math.max(ebitdaFull, revFull * 0.135);
-    }
-    const effectiveNet = isChronicSectorLossDestroyer(netFull)
-      ? netFull
-      : (isNonOperationalProfitIllusion
-          ? Math.max(0, ebitdaFull * 0.35)
-          : Math.max(netFull, effectiveEbitda * 0.25));
+    const effectiveEbitda = ebitdaFull;
+    const effectiveNet = isNonOperationalProfitIllusion ? 0 : netFull;
 
     const textSecName = isIndustrialTextile ? 'Endüstriyel Tekstil' : (isLeather ? 'Deri Giyim' : (detectedOfficialSecName || 'Tekstil Entegre'));
     const secMult = resolveOfficialSectorMultiples(
@@ -10918,14 +10899,8 @@ export function computeSectorValuationAndDrivers(
     const rawNetG = netGrowth / 100;
     const clampedNetG = Math.min(0.25, Math.max(-0.25, rawNetG));
 
-    let effectiveEbitda = ebitdaFull;
-    const midCycleMargin = isHeavyMachinery ? 0.165 : 0.145;
-    if (!isChronicSectorLossDestroyer(netFull) && revFull > 0 && (ebitdaFull / revFull) < 0.10) {
-      effectiveEbitda = Math.max(ebitdaFull, revFull * midCycleMargin);
-    }
-    const effectiveNet = isChronicSectorLossDestroyer(netFull)
-      ? netFull
-      : Math.max(netFull, effectiveEbitda * 0.28);
+    const effectiveEbitda = ebitdaFull;
+    const effectiveNet = netFull;
 
     const secName = isStationery ? 'Kırtasiye' : (isHeavyMachinery ? 'Endüstriyel Makine -Teçhizat Üretim' : (detectedOfficialSecName || 'Kağıt Ürünleri'));
     const secMult = resolveOfficialSectorMultiples(
