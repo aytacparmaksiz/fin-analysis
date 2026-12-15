@@ -21,6 +21,12 @@ import { IsYatirimApiAdapter } from './isyatirim-adapter.ts';
 import { FinancialDataValidator } from './financial-validator.ts';
 import { FinancialRatioEngine } from './ratio-engine.ts';
 import { fetchLiveTcmbMacroData, type MacroDataSnapshot } from './macro-service.ts';
+import {
+  parseYahooSplitEvents,
+  computePostDateSplitFactor,
+  periodToEndTimestampMs,
+  type StockSplitEvent,
+} from './stock-split.ts';
 
 import https from 'node:https';
 
@@ -448,10 +454,11 @@ export async function fetchLiveBistPrice(ticker: string): Promise<{
   prevClose?: number;
   changePct?: number;
   historicalPrices?: Record<string, number>;
+  splits?: StockSplitEvent[];
   isFallback?: boolean;
 }> {
   const symbol = ticker.toUpperCase().replace(/\.IS$/, '');
-  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}.IS?interval=1mo&range=5y`;
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${symbol}.IS?interval=1mo&range=5y&events=split`;
   
   try {
     const data = await fetchResilientJson(url, 8000);
@@ -461,6 +468,7 @@ export async function fetchLiveBistPrice(ticker: string): Promise<{
       const meta = result?.meta;
       const price = meta?.regularMarketPrice;
       const prevClose = meta?.chartPreviousClose || meta?.previousClose;
+      const splits = parseYahooSplitEvents(result?.events?.splits);
 
       const historicalPrices: Record<string, number> = {};
       const timestamps: number[] = Array.isArray(result?.timestamp) ? result.timestamp : [];
@@ -484,14 +492,14 @@ export async function fetchLiveBistPrice(ticker: string): Promise<{
         if (prevClose && prevClose > 0) {
           changePct = Number((((price - prevClose) / prevClose) * 100).toFixed(2));
         }
-        return { price, prevClose, changePct, historicalPrices, isFallback: false };
+        return { price, prevClose, changePct, historicalPrices, splits, isFallback: false };
       }
     }
   } catch (err) {
     console.warn(`[BistService] Yahoo Finance fiyatı çekilemedi (${ticker}):`, err);
   }
 
-  return { price: 0, historicalPrices: {}, isFallback: true };
+  return { price: 0, historicalPrices: {}, splits: [], isFallback: true };
 }
 
 // Sunucu belleği kalıcı finansal tablo önbelleği (6 saat TTL)
@@ -1403,29 +1411,47 @@ export async function fetchAndAnalyzeBistCompany(
   }
 
   // Borsa İstanbul'da 1 TL nominal Ödenmiş Sermaye = 1 Adet Pay (Lot).
-  // Faz 1 P0: Son bilançoda yeni sermaye artırımı varsa (latestPaidCapital güncel tablodan geliyorsa ve baz veriden >%15 farklıysa)
-  // canlı bilanço ödenmiş sermayesi tercih edilir; aksi halde güncel resmi İş Yatırım pay adedi kullanılır.
+  // Bilanço sonrası bedelsiz/bedelli/ters bölünme varsa Yahoo events.splits ile bilanço pay adedi otomatik güncellenir.
   const latestPaidCapital = latestItem?.paid_in_capital ? Math.abs(latestItem.paid_in_capital) : null;
   const isYatirimShares = (finalMultiples?.paidInCapitalMnTl && finalMultiples.paidInCapitalMnTl > 0)
     ? Math.round(finalMultiples.paidInCapitalMnTl * 1000000)
     : null;
+  const postBsSplit = computePostDateSplitFactor(
+    priceData.splits,
+    periodToEndTimestampMs(latestItem?.period)
+  );
+  const hasPostBsSplit = Math.abs(postBsSplit.factor - 1) > 0.05;
+  const splitAdjustedBalanceSheetShares =
+    latestPaidCapital && hasPostBsSplit
+      ? Math.round(latestPaidCapital * postBsSplit.factor)
+      : latestPaidCapital;
   const hasNewerBalanceSheetCapitalChange = Boolean(
+    !hasPostBsSplit &&
     latestPaidCapital &&
     latestPaidCapital >= 1_000_000 &&
     isYatirimShares &&
-    Math.abs(latestPaidCapital - isYatirimShares) / isYatirimShares > 0.15
+    (latestPaidCapital - isYatirimShares) / isYatirimShares > 0.15
   );
-  const effectiveShareCount = (ticker === 'DOCO' && meta.shareCount && meta.shareCount >= 1000000)
-    ? meta.shareCount
-    : (hasNewerBalanceSheetCapitalChange && latestPaidCapital
-      ? latestPaidCapital
-      : ((isYatirimShares && isYatirimShares >= 1000000)
-        ? isYatirimShares
-        : ((latestPaidCapital && latestPaidCapital >= 1000000)
-          ? latestPaidCapital
-          : ((meta.shareCount && meta.shareCount >= 1000000)
-            ? meta.shareCount
-            : 0))));
+  let effectiveShareCount = 0;
+  if (ticker === 'DOCO' && meta.shareCount && meta.shareCount >= 1000000) {
+    effectiveShareCount = meta.shareCount;
+  } else if (hasPostBsSplit && splitAdjustedBalanceSheetShares && splitAdjustedBalanceSheetShares >= 1_000_000) {
+    const isLiveIsyAligned = Boolean(
+      finalMultiples &&
+      !finalMultiples.isBaselineFallback &&
+      isYatirimShares &&
+      Math.abs(isYatirimShares - splitAdjustedBalanceSheetShares) / splitAdjustedBalanceSheetShares <= 0.2
+    );
+    effectiveShareCount = isLiveIsyAligned && isYatirimShares ? isYatirimShares : splitAdjustedBalanceSheetShares;
+  } else if (hasNewerBalanceSheetCapitalChange && latestPaidCapital) {
+    effectiveShareCount = latestPaidCapital;
+  } else if (isYatirimShares && isYatirimShares >= 1000000) {
+    effectiveShareCount = isYatirimShares;
+  } else if (latestPaidCapital && latestPaidCapital >= 1000000) {
+    effectiveShareCount = latestPaidCapital;
+  } else if (meta.shareCount && meta.shareCount >= 1000000) {
+    effectiveShareCount = meta.shareCount;
+  }
 
   // Son bilançodaki nominal sermayeyi kesinleşmiş resmi pay adediyle senkronize et:
   if (latestItem && effectiveShareCount > 0) {
@@ -1579,6 +1605,11 @@ export async function fetchAndAnalyzeBistCompany(
 
   const shouldUseLiveUnifiedMultiples = isMultiplesStale || isPriceMovedFromSnapshot;
 
+  const latestSplitTimestamp =
+    priceData.splits && priceData.splits.length > 0
+      ? priceData.splits[priceData.splits.length - 1].timestamp
+      : undefined;
+
   return {
     success: true,
     source: 'BIST_OFFICIAL_FEED',
@@ -1590,6 +1621,8 @@ export async function fetchAndAnalyzeBistCompany(
     current_price: currentPrice,
     price_change_pct: priceData.changePct,
     share_count: effectiveShareCount,
+    recent_splits: priceData.splits && priceData.splits.length > 0 ? priceData.splits : undefined,
+    split_adjusted_until: latestSplitTimestamp,
     financial_history: sanitized.financial_history,
     valuation: valuationEngineResult.valuation,
     drivers: valuationEngineResult.drivers,

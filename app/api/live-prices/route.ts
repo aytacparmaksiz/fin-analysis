@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { fetchAllIsYatirimMultiples } from '@/lib/isyatirim-service';
 import { checkRateLimit, isValidTicker, normalizeTicker } from '@/lib/security';
+import { parseYahooSplitEvents, type StockSplitEvent, type LiveShareMeta } from '@/lib/stock-split';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -9,13 +10,15 @@ export const maxDuration = 30;
 const INTRADAY_CACHE_TTL_MS = 60_000;
 const MAX_INTRADAY_TICKERS = 80;
 const INTRADAY_CONCURRENCY = 15;
-const intradayCache = new Map<string, { price: number; ts: number }>();
+const intradayCache = new Map<string, { price: number; splits: StockSplitEvent[]; ts: number }>();
 
-async function fetchYahooIntradayPrice(ticker: string): Promise<number | null> {
+async function fetchYahooIntradayQuote(
+  ticker: string
+): Promise<{ price: number; splits: StockSplitEvent[] } | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 4500);
   try {
-    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}.IS?interval=1d&range=1d`;
+    const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}.IS?interval=1mo&range=1y&events=split`;
     const res = await fetch(url, {
       signal: controller.signal,
       headers: {
@@ -26,8 +29,11 @@ async function fetchYahooIntradayPrice(ticker: string): Promise<number | null> {
     });
     if (!res.ok) return null;
     const json = await res.json();
-    const px = Number(json?.chart?.result?.[0]?.meta?.regularMarketPrice);
-    return Number.isFinite(px) && px > 0 ? px : null;
+    const chartRes = json?.chart?.result?.[0];
+    const px = Number(chartRes?.meta?.regularMarketPrice);
+    if (!Number.isFinite(px) || px <= 0) return null;
+    const splits = parseYahooSplitEvents(chartRes?.events?.splits);
+    return { price: px, splits };
   } catch {
     return null;
   } finally {
@@ -38,21 +44,23 @@ async function fetchYahooIntradayPrice(ticker: string): Promise<number | null> {
 async function fetchYahooIntradayBatch(
   tickers: string[],
   forceRefresh: boolean
-): Promise<Record<string, number>> {
+): Promise<{ prices: Record<string, number>; splits: Record<string, StockSplitEvent[]> }> {
   const now = Date.now();
-  const result: Record<string, number> = {};
+  const prices: Record<string, number> = {};
+  const splits: Record<string, StockSplitEvent[]> = {};
   const toFetch: string[] = [];
 
   for (const tk of tickers.slice(0, MAX_INTRADAY_TICKERS)) {
     const cached = !forceRefresh ? intradayCache.get(tk) : undefined;
     if (cached && now - cached.ts < INTRADAY_CACHE_TTL_MS) {
-      result[tk] = cached.price;
+      prices[tk] = cached.price;
+      if (cached.splits.length > 0) splits[tk] = cached.splits;
     } else {
       toFetch.push(tk);
     }
   }
 
-  if (toFetch.length === 0) return result;
+  if (toFetch.length === 0) return { prices, splits };
 
   let cursor = 0;
   const workerCount = Math.min(INTRADAY_CONCURRENCY, toFetch.length);
@@ -61,16 +69,17 @@ async function fetchYahooIntradayBatch(
       while (cursor < toFetch.length) {
         const idx = cursor++;
         const tk = toFetch[idx];
-        const px = await fetchYahooIntradayPrice(tk);
-        if (px != null && px > 0) {
-          result[tk] = px;
-          intradayCache.set(tk, { price: px, ts: Date.now() });
+        const quote = await fetchYahooIntradayQuote(tk);
+        if (quote && quote.price > 0) {
+          prices[tk] = quote.price;
+          if (quote.splits.length > 0) splits[tk] = quote.splits;
+          intradayCache.set(tk, { price: quote.price, splits: quote.splits, ts: Date.now() });
         }
       }
     })
   );
 
-  return result;
+  return { prices, splits };
 }
 
 export async function GET(request: Request) {
@@ -129,18 +138,23 @@ export async function GET(request: Request) {
     }
 
     const prices: Record<string, number> = {};
+    const splits: Record<string, StockSplitEvent[]> = {};
+    const shareMeta: Record<string, LiveShareMeta> = {};
     let intradayCount = 0;
 
-    // 1. Öncelik: Gerçek zamanlı seans içi BIST fiyatı (Yahoo Finance .IS)
+    // 1. Öncelik: Gerçek zamanlı seans içi BIST fiyatı + bölünme olayları (Yahoo Finance .IS)
     if (requestedTickers && requestedTickers.length > 0) {
-      const yahooPrices = await fetchYahooIntradayBatch(requestedTickers, forceRefresh);
-      for (const [tk, px] of Object.entries(yahooPrices)) {
+      const yahooBatch = await fetchYahooIntradayBatch(requestedTickers, forceRefresh);
+      for (const [tk, px] of Object.entries(yahooBatch.prices)) {
         prices[tk] = px;
         intradayCount++;
       }
+      for (const [tk, sp] of Object.entries(yahooBatch.splits)) {
+        if (sp.length > 0) splits[tk] = sp;
+      }
     }
 
-    // 2. Yedek: Yahoo Finance'ten alınamayan veya 80 üstü hisseler için İş Yatırım (T-1) son kapanış
+    // 2. Yedek: Yahoo Finance'ten alınamayan veya 80 üstü hisseler için İş Yatırım (T-1) son kapanış + ödenmiş sermaye metası
     const needsFallback =
       !requestedTickers || requestedTickers.some((tk) => !(prices[tk] > 0));
 
@@ -154,8 +168,14 @@ export async function GET(request: Request) {
 
       if (requestedTickers) {
         for (const tk of requestedTickers) {
-          if (prices[tk] > 0) continue;
           const rec = allMultiples?.[tk];
+          if (rec && !rec.isBaselineFallback && rec.paidInCapitalMnTl && rec.paidInCapitalMnTl > 0) {
+            shareMeta[tk] = {
+              paidInCapitalMnTl: rec.paidInCapitalMnTl,
+              marketCapMnTl: rec.marketCapMnTl ?? null,
+            };
+          }
+          if (prices[tk] > 0) continue;
           if (rec?.isBaselineFallback) continue;
           const px = rec?.lastPrice;
           if (typeof px === 'number' && Number.isFinite(px) && px > 0) {
@@ -165,6 +185,12 @@ export async function GET(request: Request) {
       } else if (allMultiples && typeof allMultiples === 'object') {
         for (const [tk, rec] of Object.entries(allMultiples)) {
           if (rec?.isBaselineFallback) continue;
+          if (rec?.paidInCapitalMnTl && rec.paidInCapitalMnTl > 0) {
+            shareMeta[tk] = {
+              paidInCapitalMnTl: rec.paidInCapitalMnTl,
+              marketCapMnTl: rec.marketCapMnTl ?? null,
+            };
+          }
           const px = rec?.lastPrice;
           if (typeof px === 'number' && Number.isFinite(px) && px > 0) {
             prices[tk] = px;
@@ -177,6 +203,8 @@ export async function GET(request: Request) {
       {
         success: true,
         prices,
+        splits,
+        shareMeta,
         count: Object.keys(prices).length,
         intradayCount,
         updatedAt: new Date().toISOString(),

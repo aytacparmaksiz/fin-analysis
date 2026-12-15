@@ -2,6 +2,11 @@ import { parseFinancialNumber, parsePeriodSortKey, getLatestReportsPerTicker, ca
 import { detectSector, getCompanySectorDisplayName, type SectorType } from './sectors.ts';
 import { OFFICIAL_ISYATIRIM_MULTIPLES_BASELINE } from './isyatirim-multiples-cache.ts';
 import { parseNumericScore, type SavedReport } from './report-resolver.ts';
+import {
+  computeSplitAdjustmentForReport,
+  type StockSplitEvent,
+  type LiveShareMeta,
+} from './stock-split.ts';
 
 export interface PortfolioArchitectConfig {
   targetCount: number;
@@ -167,6 +172,8 @@ export interface ForensicPortfolioCandidate {
   fairValueProgressPct: number;
   excessReturnOverRfPct: number;
   hasForensicFailure: boolean;
+  splitFactor?: number;
+  splitBadge?: string | null;
 }
 
 export interface PortfolioRotationOutItem {
@@ -229,7 +236,9 @@ function resolveCandidateFromReport(
   rep: SavedReport,
   portfolioSet: Set<string>,
   maxUniversePeriodKey: number,
-  livePriceMap?: Record<string, number>
+  livePriceMap?: Record<string, number>,
+  liveSplitMap?: Record<string, StockSplitEvent[]>,
+  liveShareMetaMap?: Record<string, LiveShareMeta>
 ): ForensicPortfolioCandidate {
   const ticker = (rep.ticker || '').trim().replace(/\.IS$/i, '').toUpperCase();
   const ext = rep.extractedData || {};
@@ -244,23 +253,42 @@ function resolveCandidateFromReport(
   const isBankOrInsurance = sectorCode === 'BANKING' || sectorCode === 'INSURANCE';
   const isNonOperatingFinancial = NON_OPERATING_FINANCIAL_SECTORS.has(sectorCode);
 
+  const history = Array.isArray(ext.financial_history) ? ext.financial_history : [];
+  const latest = history.length > 0 ? history[history.length - 1] : {};
+
   const isy = OFFICIAL_ISYATIRIM_MULTIPLES_BASELINE[ticker];
   const reportPrice = parseFinancialNumber(rep.price) ?? isy?.lastPrice ?? 0;
   const rawLivePrice = livePriceMap?.[ticker];
   const hasValidLivePrice =
     rawLivePrice != null && Number.isFinite(rawLivePrice) && rawLivePrice > 0;
-  const price = hasValidLivePrice ? round2(rawLivePrice) : reportPrice;
+  const rawFairValue = parseFinancialNumber(rep.fairValue ?? val.fair_value) ?? 0;
+
+  const reportShareCount = parseFinancialNumber(
+    ext.share_count ?? (ext as any).shares_outstanding ?? latest?.paid_in_capital
+  );
+  const splitAdj = computeSplitAdjustmentForReport({
+    reportCreatedAt: rep.createdAt ?? (ext as any).saved_at ?? null,
+    reportPrice,
+    fairValue: rawFairValue,
+    reportShareCount,
+    livePrice: rawLivePrice,
+    splits: liveSplitMap?.[ticker] ?? (ext as any).recent_splits,
+    shareMeta: liveShareMetaMap?.[ticker],
+    alreadyAdjustedUntilTs: (ext as any).split_adjusted_until ?? null,
+  });
+
+  const adjustedReportPrice =
+    splitAdj.adjustedReportPrice > 0 ? round2(splitAdj.adjustedReportPrice) : reportPrice;
+  const price = hasValidLivePrice ? round2(rawLivePrice) : adjustedReportPrice;
   const isLivePrice = hasValidLivePrice;
   const priceDriftPct =
-    hasValidLivePrice && reportPrice > 0
-      ? round1(((price - reportPrice) / reportPrice) * 100)
+    hasValidLivePrice && adjustedReportPrice > 0
+      ? round1(((price - adjustedReportPrice) / adjustedReportPrice) * 100)
       : null;
 
-  const fairValue = parseFinancialNumber(rep.fairValue ?? val.fair_value) ?? 0;
+  const fairValue = round2(splitAdj.adjustedFairValue);
   const upsidePct = price > 0 && fairValue > 0 ? round1(((fairValue - price) / price) * 100) : 0;
 
-  const history = Array.isArray(ext.financial_history) ? ext.financial_history : [];
-  const latest = history.length > 0 ? history[history.length - 1] : {};
   const period = String(rep.period || ext.reporting_period || latest?.period || '');
   const periodSortKey = parsePeriodSortKey(period);
   const maxYear = Math.floor(maxUniversePeriodKey / 100);
@@ -297,9 +325,11 @@ function resolveCandidateFromReport(
     const currRaw = String(latest?.currency || ext.currency || 'TRY').toLowerCase();
     const isForeignReportCurr = /\b(usd|eur|gbp|dolar|euro)\b/.test(currRaw);
     if (!isForeignReportCurr) {
-      const divShareCount =
+      const rawDivShareCount =
         parseFinancialNumber(ext.share_count) ??
         (isy?.paidInCapitalMnTl && isy.paidInCapitalMnTl > 0 ? isy.paidInCapitalMnTl * 1_000_000 : null);
+      const divShareCount =
+        rawDivShareCount != null && rawDivShareCount > 0 ? rawDivShareCount * splitAdj.splitFactor : null;
       if (divShareCount != null && divShareCount > 0) {
         let divUnitScale = 1;
         if (currRaw.includes('milyon') || currRaw.includes(' mn')) {
@@ -492,6 +522,8 @@ function resolveCandidateFromReport(
       fairValue > 0 && price > 0 ? Math.min(100, Math.max(0, Math.round((price / fairValue) * 100))) : 0,
     excessReturnOverRfPct: 0,
     hasForensicFailure: false,
+    splitFactor: splitAdj.isSplitAdjusted ? splitAdj.splitFactor : 1,
+    splitBadge: splitAdj.splitBadge,
   };
 }
 
@@ -533,7 +565,9 @@ export function buildForensicPortfolioPlan(
   reports: SavedReport[],
   currentPortfolioTickers: string[],
   partialConfig?: Partial<PortfolioArchitectConfig>,
-  livePriceMap?: Record<string, number>
+  livePriceMap?: Record<string, number>,
+  liveSplitMap?: Record<string, StockSplitEvent[]>,
+  liveShareMetaMap?: Record<string, LiveShareMeta>
 ): ForensicPortfolioPlan {
   const config: PortfolioArchitectConfig = {
     ...DEFAULT_PORTFOLIO_ARCHITECT_CONFIG,
@@ -574,7 +608,14 @@ export function buildForensicPortfolioPlan(
   );
 
   const candidates = uniqueReports.map(r => {
-    const c = resolveCandidateFromReport(r, portfolioSet, maxPeriodKey, normalizedLivePriceMap);
+    const c = resolveCandidateFromReport(
+      r,
+      portfolioSet,
+      maxPeriodKey,
+      normalizedLivePriceMap,
+      liveSplitMap,
+      liveShareMetaMap
+    );
     c.excessReturnOverRfPct = round1(c.totalExpectedReturnPct - effectiveRiskFreeRatePct);
     return c;
   });

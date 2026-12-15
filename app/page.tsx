@@ -89,6 +89,11 @@ import {
   type SavedPositionInput,
   type PortfolioTargetStatus
 } from '@/lib/portfolio-architect';
+import {
+  computeSplitAdjustmentForReport,
+  type StockSplitEvent,
+  type LiveShareMeta
+} from '@/lib/stock-split';
 
 import {
   computeSectorValuationAndDrivers,
@@ -1453,6 +1458,8 @@ export default function ValuationTerminal({
   });
 
   const [livePriceMap, setLivePriceMap] = useState<Record<string, number>>({});
+  const [liveSplitMap, setLiveSplitMap] = useState<Record<string, StockSplitEvent[]>>({});
+  const [liveShareMetaMap, setLiveShareMetaMap] = useState<Record<string, LiveShareMeta>>({});
   const [livePriceUpdatedAt, setLivePriceUpdatedAt] = useState<string | null>(null);
   const [isRefreshingLivePrices, setIsRefreshingLivePrices] = useState<boolean>(false);
   const hasAutoFetchedLivePricesRef = useRef<boolean>(false);
@@ -1500,6 +1507,12 @@ export default function ValuationTerminal({
       const json = await res.json();
       if (json?.success && json.prices && typeof json.prices === 'object') {
         setLivePriceMap(prev => ({ ...prev, ...json.prices }));
+        if (json.splits && typeof json.splits === 'object') {
+          setLiveSplitMap(prev => ({ ...prev, ...json.splits }));
+        }
+        if (json.shareMeta && typeof json.shareMeta === 'object') {
+          setLiveShareMetaMap(prev => ({ ...prev, ...json.shareMeta }));
+        }
         setLivePriceUpdatedAt(typeof json.updatedAt === 'string' ? json.updatedAt : new Date().toISOString());
       }
     } catch (err) {
@@ -1512,7 +1525,6 @@ export default function ValuationTerminal({
   useEffect(() => {
     if (
       step === 'saved' &&
-      (analyzedTab === 'PORTFOLIO' || analyzedTab === 'FAVORITES') &&
       savedReports.length > 0 &&
       !hasAutoFetchedLivePricesRef.current &&
       Object.keys(livePriceMap).length === 0
@@ -1523,8 +1535,15 @@ export default function ValuationTerminal({
   }, [step, analyzedTab, savedReports.length, livePriceMap, refreshLivePrices]);
 
   const forensicPortfolioPlan = useMemo(() => {
-    return buildForensicPortfolioPlan(savedReports, portfolioTickers, architectConfig, livePriceMap);
-  }, [savedReports, portfolioTickers, architectConfig, livePriceMap]);
+    return buildForensicPortfolioPlan(
+      savedReports,
+      portfolioTickers,
+      architectConfig,
+      livePriceMap,
+      liveSplitMap,
+      liveShareMetaMap
+    );
+  }, [savedReports, portfolioTickers, architectConfig, livePriceMap, liveSplitMap, liveShareMetaMap]);
 
   // Model Portföy: her zaman sıfırdan bütçe dağıtımı (Başlangıç modu)
   const modelAllocationPlan = useMemo(() => {
@@ -9477,16 +9496,33 @@ export default function ValuationTerminal({
 
             const getItemValuationMetrics = (item: SavedReport) => {
               const repVal = (item as any).valuation || item.extractedData?.valuation;
-              const fairVal = parseFinancialNumber(item.fairValue ?? repVal?.composite_fair_value ?? repVal?.fair_value ?? repVal?.dcf_fair_value) ?? 0;
+              const rawFairVal = parseFinancialNumber(item.fairValue ?? repVal?.composite_fair_value ?? repVal?.fair_value ?? repVal?.dcf_fair_value) ?? 0;
               const sym = (item.ticker || '').trim().replace(/\.IS$/i, '').toUpperCase();
               const livePx = livePriceMap[sym];
+              const rawReportPrice = parseFinancialNumber(item.price) ?? 0;
+              const hist = Array.isArray(item.extractedData?.financial_history) ? item.extractedData.financial_history : [];
+              const latestHist = hist.length > 0 ? hist[hist.length - 1] : null;
+              const reportShares = parseFinancialNumber(
+                item.extractedData?.share_count ?? (item.extractedData as any)?.shares_outstanding ?? latestHist?.paid_in_capital
+              );
+              const splitAdj = computeSplitAdjustmentForReport({
+                reportCreatedAt: item.createdAt ?? (item.extractedData as any)?.saved_at ?? null,
+                reportPrice: rawReportPrice,
+                fairValue: rawFairVal,
+                reportShareCount: reportShares,
+                livePrice: livePx,
+                splits: liveSplitMap[sym] ?? (item.extractedData as any)?.recent_splits,
+                shareMeta: liveShareMetaMap[sym],
+                alreadyAdjustedUntilTs: (item.extractedData as any)?.split_adjusted_until ?? null,
+              });
+              const fairVal = splitAdj.adjustedFairValue > 0 ? Number(splitAdj.adjustedFairValue.toFixed(2)) : 0;
               const priceNum = (typeof livePx === 'number' && Number.isFinite(livePx) && livePx > 0)
                 ? livePx
-                : (parseFinancialNumber(item.price) ?? 0);
+                : (splitAdj.adjustedReportPrice > 0 ? Number(splitAdj.adjustedReportPrice.toFixed(2)) : rawReportPrice);
               const discount = (fairVal > 0 && priceNum > 0)
                 ? Number((((fairVal - priceNum) / priceNum) * 100).toFixed(1))
                 : null;
-              return { fairVal, priceNum, discount };
+              return { fairVal, priceNum, discount, splitBadge: splitAdj.splitBadge };
             };
 
             const holdingSortRowMap = isPortfolio
@@ -11444,7 +11480,7 @@ export default function ValuationTerminal({
                           {sortedList.map((item) => {
                             const isAl = (item.decision || '').trim().toUpperCase() === 'AL';
                             const isAlma = (item.decision || '').trim().toUpperCase() === 'ALMA';
-                            const { fairVal, priceNum, discount } = getItemValuationMetrics(item);
+                            const { fairVal, priceNum, discount, splitBadge } = getItemValuationMetrics(item);
                             const companyName = (item as any).companyName || item.extractedData?.company_name || '';
                             const symUpper = (item.ticker || '').toUpperCase();
                             const inPort = portfolioTickers.includes(symUpper);
@@ -11463,6 +11499,14 @@ export default function ValuationTerminal({
                                     <span className="font-mono font-semibold text-sm text-white group-hover:underline">
                                       {item.ticker}
                                     </span>
+                                    {splitBadge && (
+                                      <span
+                                        title="Sermaye artırımı / bölünme sonrası adil değer otomatik ölçeklendi"
+                                        className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-mono whitespace-nowrap"
+                                      >
+                                        {splitBadge}
+                                      </span>
+                                    )}
                                     {item.isValueTrap && (
                                       <span title="Değer Tuzağı Uyarısı" className="text-rose-400">
                                         <AlertTriangle className="w-3.5 h-3.5" />
@@ -11834,7 +11878,7 @@ export default function ValuationTerminal({
                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
                         : 'bg-amber-500/10 border-amber-500/30 text-amber-400';
 
-                      const { fairVal, priceNum, discount } = getItemValuationMetrics(item);
+                      const { fairVal, priceNum, discount, splitBadge } = getItemValuationMetrics(item);
                       const companyName = (item as any).companyName || item.extractedData?.company_name || '';
                       const symCard = (item.ticker || '').toUpperCase();
                       const inPort = portfolioTickers.includes(symCard);
@@ -11861,6 +11905,14 @@ export default function ValuationTerminal({
                                     <span className="font-mono font-black text-lg text-white group-hover:text-emerald-400 transition">
                                       {item.ticker}
                                     </span>
+                                    {splitBadge && (
+                                      <span
+                                        title="Sermaye artırımı / bölünme sonrası adil değer otomatik ölçeklendi"
+                                        className="text-[10px] font-mono text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30"
+                                      >
+                                        {splitBadge}
+                                      </span>
+                                    )}
                                     {item.period && (
                                       <span className="text-[11px] font-mono text-slate-300 bg-[#101319] px-2 py-0.5 rounded-md border border-[#262c38]">
                                         {item.period}

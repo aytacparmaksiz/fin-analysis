@@ -4,6 +4,8 @@ import { fetchAllIsYatirimMultiples } from '@/lib/isyatirim-service';
 import { fetchLiveBistPrice } from '@/lib/bist-service';
 import { getSupabaseForAuthorizedWrite, isSupabaseConfigured } from '@/lib/supabase';
 import { checkRateLimitAsync, constantTimeEqual, isValidTicker, normalizeTicker } from '@/lib/security';
+import { computeSplitAdjustmentForReport, scaleExtractedValuationBySplit } from '@/lib/stock-split';
+import { parseFinancialNumber } from '@/lib/valuation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -94,7 +96,7 @@ async function runMarketSync(req: Request) {
       try {
         const { data: rows, error: selErr } = await supabase
           .from('valuation_reports')
-          .select('id, ticker, price, updated_at, extracted_data')
+          .select('id, ticker, price, fair_value, created_at, updated_at, extracted_data')
           .order('updated_at', { ascending: true, nullsFirst: true })
           .limit(20);
 
@@ -121,18 +123,48 @@ async function runMarketSync(req: Request) {
               if (live && typeof live.price === 'number' && live.price > 0 && !live.isFallback) {
                 const nextPriceStr = live.price.toFixed(2);
                 const prevExtracted = row.extracted_data && typeof row.extracted_data === 'object' ? row.extracted_data : {};
+                const rawReportPrice = parseFinancialNumber(row.price) ?? 0;
+                const rawFairValue = parseFinancialNumber(row.fair_value ?? prevExtracted?.valuation?.fair_value) ?? 0;
+                const hist = Array.isArray(prevExtracted?.financial_history) ? prevExtracted.financial_history : [];
+                const lastHist = hist.length > 0 ? hist[hist.length - 1] : null;
+                const reportShareCount = parseFinancialNumber(
+                  prevExtracted?.share_count ?? prevExtracted?.shares_outstanding ?? lastHist?.paid_in_capital
+                );
+                const splitAdj = computeSplitAdjustmentForReport({
+                  reportCreatedAt: row.created_at ?? prevExtracted?.saved_at ?? null,
+                  reportPrice: rawReportPrice,
+                  fairValue: rawFairValue,
+                  reportShareCount,
+                  livePrice: live.price,
+                  splits: live.splits,
+                  alreadyAdjustedUntilTs: prevExtracted?.split_adjusted_until ?? null,
+                });
+
+                const latestSplitTs =
+                  splitAdj.appliedSplits.length > 0
+                    ? splitAdj.appliedSplits[splitAdj.appliedSplits.length - 1].timestamp
+                    : undefined;
+                const scaledExtracted = splitAdj.isSplitAdjusted
+                  ? scaleExtractedValuationBySplit(prevExtracted, splitAdj.splitFactor, latestSplitTs)
+                  : prevExtracted;
+
                 const nextExtracted = {
-                  ...prevExtracted,
+                  ...scaledExtracted,
                   current_price: live.price,
                   saved_at: nowIso,
                 };
+                const updatePayload: Record<string, any> = {
+                  price: nextPriceStr,
+                  updated_at: nowIso,
+                  extracted_data: nextExtracted,
+                };
+                if (splitAdj.isSplitAdjusted && splitAdj.adjustedFairValue > 0) {
+                  updatePayload.fair_value = `${splitAdj.adjustedFairValue.toFixed(2)} TL`;
+                }
+
                 const { error: updErr } = await supabase
                   .from('valuation_reports')
-                  .update({
-                    price: nextPriceStr,
-                    updated_at: nowIso,
-                    extracted_data: nextExtracted,
-                  })
+                  .update(updatePayload)
                   .eq('id', row.id);
 
                 if (updErr) {
