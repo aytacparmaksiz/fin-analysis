@@ -28,7 +28,34 @@ export interface PiotroskiResult {
 
 function parseNum(v: any): number | null {
   if (v == null || v === '') return null;
-  const n = typeof v === 'number' ? v : Number(String(v).replace(/,/g, '.'));
+  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
+  let s = String(v).trim().replace(/\s+/g, '');
+  if (!s) return null;
+  const lastComma = s.lastIndexOf(',');
+  const lastDot = s.lastIndexOf('.');
+  if (lastComma !== -1 && lastDot !== -1) {
+    if (lastComma > lastDot) {
+      // TR/EU format: 1.234,56
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      // US format: 1,234.56
+      s = s.replace(/,/g, '');
+    }
+  } else if (lastComma !== -1) {
+    // Tek veya birden fazla virgül: 1,234,567 (binlik) vs 12,34 (ondalık)
+    const parts = s.split(',');
+    if (parts.length > 2 || (parts.length === 2 && parts[1].length === 3 && parts[0].replace(/^-/, '').length >= 1)) {
+      s = s.replace(/,/g, '');
+    } else {
+      s = s.replace(',', '.');
+    }
+  } else if (lastDot !== -1) {
+    const parts = s.split('.');
+    if (parts.length > 2) {
+      s = s.replace(/\./g, '');
+    }
+  }
+  const n = Number(s);
   return Number.isFinite(n) ? n : null;
 }
 
@@ -48,6 +75,23 @@ export function isTms29Period(period: any): boolean {
   const parsed = parsePeriod(period);
   if (!parsed) return false;
   return parsed.year > 2023 || (parsed.year === 2023 && parsed.month >= 12);
+}
+
+function isFxFunctionalRow(row: any, sectorUpper: string): boolean {
+  const currCode = String(row?.currency || row?.reporting_currency || '').toUpperCase();
+  return (
+    row?.is_foreign_currency === true ||
+    currCode === 'USD' ||
+    currCode === 'EUR' ||
+    currCode === 'GBP' ||
+    sectorUpper === 'AVIATION'
+  );
+}
+
+function isTms29Row(row: any, sectorUpper: string): boolean {
+  if (typeof row?.is_tms29 === 'boolean') return row.is_tms29;
+  if (isFxFunctionalRow(row, sectorUpper)) return false;
+  return isTms29Period(row?.period);
 }
 
 /**
@@ -106,17 +150,20 @@ export function calculatePiotroskiFScore(
   const prevEntry = sorted.find((item) => item.parsed.key === targetPrevKey) || null;
   const prev = prevEntry?.row || null;
 
-  const currIsTms29 = isTms29Period(curr?.period);
-  const prevIsTms29 = prev ? isTms29Period(prev?.period) : false;
+  const currIsTms29 = isTms29Row(curr, secUpper);
+  const prevIsTms29 = prev ? isTms29Row(prev, secUpper) : false;
   const hasYoY = Boolean(prev);
   const tms29Aligned = !hasYoY || currIsTms29 === prevIsTms29;
+  const isFxExempt = !currIsTms29 && isFxFunctionalRow(curr, secUpper);
 
   const tms29Note = !hasYoY
     ? 'Önceki yıl aynı çeyrek verisi bulunmadığı için yalnızca cari dönem kriterleri değerlendirildi.'
     : tms29Aligned
       ? (currIsTms29
           ? `TMS 29 Eş Bazlı (${prev.period} → ${curr.period})`
-          : `Nominal Eş Bazlı (${prev.period} → ${curr.period})`)
+          : isFxExempt
+            ? `FX Fonksiyonel Eş Bazlı (${prev.period} → ${curr.period})`
+            : `Nominal Eş Bazlı (${prev.period} → ${curr.period})`)
       : `TMS 29 Baz Farkı (${prev.period} nominal vs ${curr.period} TMS 29) — YoY değişim kriterleri hariç tutuldu`;
 
   const currNi = parseNum(curr?.net_income);

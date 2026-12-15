@@ -8072,7 +8072,7 @@ export function computeSectorValuationAndDrivers(
       const forwardEquityGrowth = (roe !== null && roe > 0) ? (roe / 100) * retentionRate : (roe !== null ? Math.max(-0.50, (roe / 100)) : 0);
       const forwardBvps = Math.max(0, bookValuePerShare * (1 + forwardEquityGrowth));
       const rawFair = forwardBvps * targetMultipleNum;
-      fairValue = Number(Math.max(0.5, rawFair).toFixed(2));
+      fairValue = Number(Math.max(0.10, rawFair).toFixed(2));
       const baseGordonRef = computedGordonPb ?? targetMultipleNum;
       const diffPremVal = Number((targetMultipleNum - baseGordonRef).toFixed(2));
       const multDisplay = sector === 'INSURANCE' && appliedFranchisePremium > 0.01 && diffPremVal > 0.01
@@ -8152,13 +8152,13 @@ export function computeSectorValuationAndDrivers(
         const effectiveNetCashFull = netCashFull * holdingCashMultiple;
         const totalFairEquity = discountedOperatingNav + effectiveNetCashFull;
         const rawFair = totalFairEquity / effectiveShareCount;
-        fairValue = Number(Math.max(0.5, rawFair).toFixed(2));
+        fairValue = Number(Math.max(0.10, rawFair).toFixed(2));
         const cashDiscTag = holdingCashMultiple < 1.0 ? ` × ${holdingCashMultiple.toFixed(2).replace('.', ',')}` : '';
         const netCashNote = ` + Net Nakit (${(effectiveNetCashFull / effectiveShareCount).toFixed(2).replace('.', ',')} TL${cashDiscTag})`;
         formulaStr = `12A İleri Portföy NAD: ${(discountedOperatingNav / effectiveShareCount).toFixed(2).replace('.', ',')} TL (${clampedMultiple.toFixed(2).replace('.', ',')}x)${netCashNote} = ${fairValue.toFixed(2).replace('.', ',')} TL`;
       } else {
         const rawFair = forwardNavPerShare * clampedMultiple;
-        fairValue = Number(Math.max(0.5, rawFair).toFixed(2));
+        fairValue = Number(Math.max(0.10, rawFair).toFixed(2));
         formulaStr = `12A İleri NAD/Pay = ${forwardNavPerShare.toFixed(2).replace('.', ',')} TL × ${clampedMultiple.toFixed(2).replace('.', ',')} = ${fairValue.toFixed(2).replace('.', ',')} TL`;
       }
     }
@@ -8186,12 +8186,15 @@ export function computeSectorValuationAndDrivers(
 
       // Nakit Kira Getirisi & FFO / OCF Adli Analizi:
       // Gayrimenkulün gerçek değeri sadece muhasebe ROE'sinden değil, ürettiği operasyonel nakit akışından (Kira/NOI/FFO) ve temettüden gelir.
+      const ocfFieldKey = latest?.operating_cash_flow != null
+        ? 'operating_cash_flow'
+        : (latest?.net_operating_cash_flow != null ? 'net_operating_cash_flow' : 'gross_operating_cash_flow');
       const rawOcf = parseFinancialNumber(
         latest?.operating_cash_flow ??
         latest?.net_operating_cash_flow ??
         latest?.gross_operating_cash_flow
       ) ?? 0;
-      const ocfFull = rawOcf * unitScale;
+      const ocfFull = computeTtmField(ocfFieldKey, rawOcf) * unitScale;
       const totalAssetsFull = (parseFinancialNumber(latest?.total_assets) ?? 0) * unitScale;
 
       // Faz 1 P0 (Katman 1 Fiyat-Bağımsızlık Değişmezi):
@@ -8201,7 +8204,26 @@ export function computeSectorValuationAndDrivers(
       // 3) Özkaynak Temettü Dağıtım Gücü (Temettü / Özkaynak >= %4.0 ve OCF / Özkaynak >= %5.0)
       const ocfAssetYield = (totalAssetsFull > 0 && ocfFull > 0) ? (ocfFull / totalAssetsFull) : null;
       const ocfNavYield = (realEstateNavFull > 0 && ocfFull > 0) ? (ocfFull / realEstateNavFull) : null;
-      const rawDividends = Math.abs(parseFinancialNumber(latest?.dividends_paid) ?? 0);
+      const rawDivSigned = parseFinancialNumber(latest?.dividends_paid) ?? 0;
+      const rawDividends = (() => {
+        const pKey = parsePeriodSortKey(latest?.period);
+        const yr = Math.floor(pKey / 100);
+        const m = pKey % 100;
+        if (m === 12 || m === 0) return Math.abs(rawDivSigned);
+        if (yr > 2000 && historySeries.length > 1) {
+          const prevYearEnd = historySeries.find((d: any) => parsePeriodSortKey(d?.period) === (yr - 1) * 100 + 12);
+          const prevYearMatch = historySeries.find((d: any) => parsePeriodSortKey(d?.period) === (yr - 1) * 100 + m);
+          const vEnd = parseFinancialNumber(prevYearEnd?.dividends_paid);
+          const vMatch = parseFinancialNumber(prevYearMatch?.dividends_paid);
+          if (vEnd !== null && vMatch !== null) {
+            return Math.abs(rawDivSigned + vEnd - vMatch);
+          }
+          if (Math.abs(rawDivSigned) === 0 && vEnd !== null) {
+            return Math.abs(vEnd);
+          }
+        }
+        return Math.abs(rawDivSigned);
+      })();
       const dividendsPaidFull = rawDividends * unitScale;
       const equityDivYield = (totalEquityFull > 0 && dividendsPaidFull > 0) ? (dividendsPaidFull / totalEquityFull) : 0;
       const equityOcfYield = (totalEquityFull > 0 && ocfFull > 0) ? (ocfFull / totalEquityFull) : 0;
@@ -8245,7 +8267,7 @@ export function computeSectorValuationAndDrivers(
       const discountedRealEstateValue = forwardRealEstateNav * clampedMultiple;
       const totalFairEquity = discountedRealEstateValue + netCashFull;
       const rawFair = totalFairEquity / effectiveShareCount;
-      fairValue = Number(Math.max(0.5, rawFair).toFixed(2));
+      fairValue = Number(Math.max(0.10, rawFair).toFixed(2));
       const netCashNote = netCashFull > 0 ? ` + Net Nakit (${(netCashFull / effectiveShareCount).toFixed(2).replace('.', ',')} TL)` : '';
       formulaStr = `12A İleri Portföy NAD: ${(discountedRealEstateValue / effectiveShareCount).toFixed(2).replace('.', ',')} TL (${clampedMultiple.toFixed(2).replace('.', ',')}x)${cashRentalNote}${netCashNote} = ${fairValue.toFixed(2).replace('.', ',')} TL`;
     }
@@ -8282,7 +8304,7 @@ export function computeSectorValuationAndDrivers(
       const venturePNav = ventureRoe >= 25.0 ? 0.72 : (ventureRoe >= 8.0 ? 0.64 : 0.52);
       const discLabel = Math.round((1 - venturePNav) * 100);
       const rawFair = forwardBvps * venturePNav;
-      fairValue = Number(Math.max(0.5, rawFair).toFixed(2));
+      fairValue = Number(Math.max(0.10, rawFair).toFixed(2));
       syncTargetMultipleDriver(venturePNav, 'PD/NAD');
       formulaStr = `Cari NAD/Pay = ${bvps.toFixed(2).replace('.', ',')} TL | 12A İleri Portföy NAD = ${forwardBvps.toFixed(2).replace('.', ',')} TL × ${venturePNav.toFixed(2).replace('.', ',')}x (%${discLabel} Gayrinakdi Değerleme & Çıkış İskontosu) = ${fairValue.toFixed(2).replace('.', ',')} TL`;
     } else if (isComputerWholesale) {
@@ -8378,7 +8400,7 @@ export function computeSectorValuationAndDrivers(
         formulaStr = `Firma Değeri (${firmValue.toLocaleString('tr-TR')} TL) <= Net Borç (${netDebt.toLocaleString('tr-TR')} TL) -> İçsel Değer: N/A`;
       } else {
         const salesPerShare = equityValue / effectiveShareCount;
-        fairValue = Number(Math.max(0.5, salesPerShare).toFixed(2));
+        fairValue = Number(Math.max(0.10, salesPerShare).toFixed(2));
         boundaryWarning = 'Şirket muhasebesel özkaynakları negatiftir. Değerleme FD/Satışlar operasyonel değeri üzerinden yapılmıştır.';
         formulaStr = `12A İleri FD/Satışlar: ${salesPerShare.toFixed(2).replace('.', ',')} TL (Özkaynak Negatif, PD/DD: N/A) = ${fairValue.toFixed(2).replace('.', ',')} TL`;
       }
@@ -8498,7 +8520,7 @@ export function computeSectorValuationAndDrivers(
         formulaStr = `İleri HBDD: ${forwardBvps.toFixed(2).replace('.', ',')} TL × Gerekçeli PD/DD ${targetMultipleNum.toFixed(2).replace('.', ',')}x = ${rawFair.toFixed(2).replace('.', ',')} TL`;
       }
 
-      fairValue = Number(Math.max(0.5, rawFair).toFixed(2));
+      fairValue = Number(Math.max(0.10, rawFair).toFixed(2));
     }
   } else if (isDefenseSector(detectedOfficialSecName, currentTickerUpper)) {
     modelName = 'Uluslararası Savunma Sanayii & Hakediş Destekli Sipariş Birikimi (Backlog) Değerleme Modeli';
@@ -8512,6 +8534,7 @@ export function computeSectorValuationAndDrivers(
     const totalEquityFull = latestEq * unitScale;
     const rawNetDebt = (parseFinancialNumber(latest?.net_debt) ?? 0) * unitScale;
     const effectiveNetDebt = rawNetDebt > 0 ? rawNetDebt : 0;
+    const netCash = rawNetDebt < 0 ? Math.abs(rawNetDebt) : 0;
     const netDebt = rawNetDebt;
     const leaseLiabilities = (parseFinancialNumber(latest?.lease_liabilities ?? latest?.kiralama_borclari) ?? 0) * unitScale;
     const minorityInterests = (parseFinancialNumber(latest?.non_controlling_interests ?? latest?.azinlik_paylari) ?? 0) * unitScale;
@@ -8542,17 +8565,17 @@ export function computeSectorValuationAndDrivers(
     } else {
       const defRevGrowth = isChronicSectorLossDestroyer(netFull)
         ? Math.min(0.25, Math.max(-0.25, revGrowth / 100))
-        : Math.max(0.08, revGrowth / 100);
+        : Math.min(0.30, Math.max(0.08, revGrowth / 100));
       const fwdEbitda = ebitdaFull > 0 ? ebitdaFull * (1 + defRevGrowth) : 0;
       const targetEvMultiple = Math.max(16.0, Math.min(22.6, targetMultipleNum > 10 ? targetMultipleNum : 18.5));
       syncTargetMultipleDriver(targetEvMultiple, 'FD/FAVÖK');
       const defenseEv = fwdEbitda * targetEvMultiple;
-      const defenseEvEq = Math.max(0, defenseEv - netDebt);
+      const defenseEvEq = Math.max(0, defenseEv - totalDebtBridge + netCash);
       const evPerShare = defenseEvEq / effectiveShareCount;
 
       const defNetGrowth = isChronicSectorLossDestroyer(netFull)
         ? Math.min(0.25, Math.max(-0.25, netGrowth / 100))
-        : Math.max(0.10, netGrowth / 100);
+        : Math.min(0.35, Math.max(0.10, netGrowth / 100));
       const fwdNet = netFull > 0 ? netFull * (1 + defNetGrowth) : 0;
       const targetPe = Math.max(18.0, Math.min(26.0, targetEvMultiple * 1.15));
       const pePerShare = fwdNet > 0 ? (fwdNet * targetPe) / effectiveShareCount : 0;
@@ -11200,6 +11223,8 @@ export function computeSectorValuationAndDrivers(
     ((sector === 'BANKING' || sector === 'INSURANCE' || sector === 'FINANCIAL_SERVICES') && targetMultipleNum <= 0.90)
   );
 
+  let totalHaircutDeflator = 1.0;
+
   if (!isDistressedModel && !isNavAlreadyDiscounted && !isCapExTransitionPhase && !evaHaircutApplied && intrinsicValueTrapResult.isValueTrap && fairValue !== null && fairValue > 0) {
     let vtDeflator = 1.0;
     if (intrinsicValueTrapResult.severity === 'CRITICAL') {
@@ -11209,18 +11234,25 @@ export function computeSectorValuationAndDrivers(
     } else if (intrinsicValueTrapResult.severity === 'MODERATE') {
       vtDeflator = 0.85; // %15 iskonto
     }
+    totalHaircutDeflator *= vtDeflator;
     fairValue = Number((fairValue * vtDeflator).toFixed(2));
     if (bearPrice !== null) bearPrice = Number((bearPrice * vtDeflator).toFixed(2));
     if (bullPrice !== null) bullPrice = Number((bullPrice * vtDeflator).toFixed(2));
     discountPct = safeCurrentPrice > 0 ? Number((((fairValue - safeCurrentPrice) / safeCurrentPrice) * 100).toFixed(1)) : 0;
     formulaStr += ` × Değer Tuzağı Sermaye Koruması (${vtDeflator.toFixed(2).replace('.', ',')}x) = ${fairValue.toFixed(2).replace('.', ',')} TL`;
-  } else if (!isDistressedModel && capAllocAudit.isRiskDetected && capAllocAudit.haircutPct > 0 && fairValue !== null && fairValue > 0) {
-    const capDeflator = Number((1 - capAllocAudit.haircutPct).toFixed(2));
-    fairValue = Number((fairValue * capDeflator).toFixed(2));
-    if (bearPrice !== null) bearPrice = Number((bearPrice * capDeflator).toFixed(2));
-    if (bullPrice !== null) bullPrice = Number((bullPrice * capDeflator).toFixed(2));
-    discountPct = safeCurrentPrice > 0 ? Number((((fairValue - safeCurrentPrice) / safeCurrentPrice) * 100).toFixed(1)) : 0;
-    formulaStr += ` × Gölge Holdingleşme & Sermaye Tahsisi İskontosu (${capDeflator.toFixed(2).replace('.', ',')}x) = ${fairValue.toFixed(2).replace('.', ',')} TL`;
+  }
+  if (!isDistressedModel && capAllocAudit.isRiskDetected && capAllocAudit.haircutPct > 0 && fairValue !== null && fairValue > 0) {
+    const rawCapDeflator = Number((1 - capAllocAudit.haircutPct).toFixed(2));
+    const minAllowedCapDeflator = totalHaircutDeflator > 0 ? Math.min(1.0, 0.50 / totalHaircutDeflator) : 0.50;
+    const capDeflator = Number(Math.max(rawCapDeflator, minAllowedCapDeflator).toFixed(2));
+    if (capDeflator < 1.0) {
+      totalHaircutDeflator *= capDeflator;
+      fairValue = Number((fairValue * capDeflator).toFixed(2));
+      if (bearPrice !== null) bearPrice = Number((bearPrice * capDeflator).toFixed(2));
+      if (bullPrice !== null) bullPrice = Number((bullPrice * capDeflator).toFixed(2));
+      discountPct = safeCurrentPrice > 0 ? Number((((fairValue - safeCurrentPrice) / safeCurrentPrice) * 100).toFixed(1)) : 0;
+      formulaStr += ` × Gölge Holdingleşme & Sermaye Tahsisi İskontosu (${capDeflator.toFixed(2).replace('.', ',')}x) = ${fairValue.toFixed(2).replace('.', ',')} TL`;
+    }
   }
 
   const marginOfSafety = discountPct > 0 ? discountPct : 0;
@@ -11274,7 +11306,7 @@ export function computeSectorValuationAndDrivers(
   const pvDiscountRatePct = (() => {
     if (sector === 'BANKING') {
       const bankNomKe = parseFinancialNumber(latest?.cost_of_equity ?? latest?.wacc) ?? 42.0;
-      return Math.max(18.0, Math.min(26.0, bankNomKe * 0.45 + 20.0 * 0.55));
+      return Math.max(18.0, Math.min(48.0, bankNomKe));
     }
     if (sector === 'INSURANCE' || sector === 'FINANCIAL_SERVICES') {
       return Math.max(18.0, Math.min(48.0, parseFinancialNumber(latest?.cost_of_equity ?? latest?.wacc) ?? 38.0));
@@ -12153,7 +12185,7 @@ export function calculateValuationSensitivityMatrix({
 
       // Model: Adil değerin %40'ı açık tahmin dönemi / defter değeri, %60'ı uç değer duyarlılığına tabidir
       const adjustedFair = Number((safeBaseFair * (0.40 + 0.60 * sensitivityRatio)).toFixed(2));
-      const clampedFair = Math.max(0.5, adjustedFair);
+      const clampedFair = Math.max(0.10, adjustedFair);
       const discount = Number((((clampedFair - safePrice) / safePrice) * 100).toFixed(1));
 
       return {
