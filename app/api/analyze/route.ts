@@ -19,8 +19,8 @@ import { fetchAndAnalyzeKapQualitativeAudit, isKapQualitativeSupported } from '@
 import {
   normalizeTicker,
   isValidTicker,
-  authorizeApiMutation,
-  checkRateLimit,
+  authorizeApiMutationAsync,
+  checkRateLimitAsync,
   sanitizePromptInput,
   readBoundedJsonBody,
 } from '@/lib/security';
@@ -32,7 +32,7 @@ export const maxDuration = 60;
 export async function POST(req: Request) {
   let kapTimer: ReturnType<typeof setTimeout> | null = null;
   try {
-    const rl = checkRateLimit(req, 'analyze', 20, 60_000);
+    const rl = await checkRateLimitAsync(req, 'analyze', 20, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: 'Çok fazla değerleme analizi isteği gönderildi. Lütfen bekleyin.', retryAfter: rl.retryAfterSec, isRateLimit: true },
@@ -40,7 +40,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const auth = authorizeApiMutation(req);
+    const auth = await authorizeApiMutationAsync(req);
     if (!auth.authorized) {
       return NextResponse.json(
         { error: auth.reason || 'Yetkisiz analiz isteği.' },

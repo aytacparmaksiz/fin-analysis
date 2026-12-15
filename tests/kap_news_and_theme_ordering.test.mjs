@@ -97,13 +97,10 @@ test('3. Sector Display Resolution (Never bare BIST)', () => {
   assert.notEqual(getCompanySectorDisplayName('UNKNOWN', 'BIST'), 'BIST');
 });
 
-test('4. UI Cleanliness: Text Removal and Parity', () => {
+test('4. UI Cleanliness: Text Removal and Single Source Check', () => {
   const pageRoot = fs.readFileSync('app/page.tsx', 'utf-8');
-  const pageSrc = fs.readFileSync('src/app/page.tsx', 'utf-8');
 
   const forbiddenText = 'Birden fazla temaya tıklayarak kesişim (AND) filtrelemesi uygulayabilirsiniz';
   assert.ok(!pageRoot.includes(forbiddenText), 'Root page must not contain kesişim filter info text');
-  assert.ok(!pageSrc.includes(forbiddenText), 'Src page must not contain kesişim filter info text');
-
-  assert.equal(pageRoot, pageSrc, 'app/page.tsx and src/app/page.tsx must have 100% parity');
+  assert.equal(fs.existsSync('src'), false, 'src/ duplicate mirror directory must be removed');
 });

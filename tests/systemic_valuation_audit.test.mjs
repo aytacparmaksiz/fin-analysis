@@ -1177,12 +1177,13 @@ describe('Systemic Valuation & Decision Harmonization Audit Suite', () => {
   it('30. Frontend Review & SimplyView Isolation: activeReport is null when step !== "report", handleSelectReport resets state, and Single Source of Truth decision overrides raw text regexes', () => {
     const pageSource = fs.readFileSync(new URL('../app/page.tsx', import.meta.url), 'utf8');
     const simplySource = fs.readFileSync(new URL('../app/simply/simply-view.tsx', import.meta.url), 'utf8');
+    const simplyFormattersSource = fs.readFileSync(new URL('../app/simply/simply-formatters.ts', import.meta.url), 'utf8');
 
     assert.ok(pageSource.includes("if (step !== 'report') {\n      return null;\n    }"), 'activeReport useMemo must return null whenever step !== "report" to prevent stale report data leaking into review/input steps');
     assert.ok(pageSource.includes("setActiveReportId(null);\n    setTicker(targetTicker);\n    setSelectedSector('AUTO');"), 'handleBistDirectAnalysis must clear activeReportId and reset selectedSector to AUTO');
     assert.ok(pageSource.includes("setActiveReportId(null);\n    setSelectedSector('AUTO');\n    setPipelineStep(1);"), 'handleExtract must clear activeReportId and reset selectedSector to AUTO');
     assert.ok(simplySource.includes('const handleSelectReport = useCallback('), 'SimplyView must define handleSelectReport that resets local sector/view state before delegating');
-    assert.ok(simplySource.includes("if (normFallback === 'AL')"), 'parseVerdictNarrative in SimplyView must prioritize ValuationState fallbackDecision over loose rawText regexes');
+    assert.ok(simplyFormattersSource.includes("if (normFallback === 'AL')"), 'parseVerdictNarrative in SimplyView/simply-formatters must prioritize ValuationState fallbackDecision over loose rawText regexes');
     assert.ok(simplySource.includes('isValueTrap: resolvedIsValueTrap'), 'SimplyView must pass resolvedIsValueTrap and resolvedValueTrapReasons into synthesizeInvestmentThesis');
   });
 
@@ -1327,23 +1328,20 @@ describe('Systemic Valuation & Decision Harmonization Audit Suite', () => {
       `4.0% EBITDA margin must set breaker threshold below 4.0% (2.8%), got: ${lowMarginThesis.thesisBreakers[0]}`
     );
 
-    // 3. Verify simply-view.tsx mirror parity and Section 7 / 8 / 9 structure
+    // 3. Verify simply-view.tsx & investment-thesis-synthesizer.ts single source and Section 7 / 8 / 9 structure
     const appSimply = fs.readFileSync(new URL('../app/simply/simply-view.tsx', import.meta.url), 'utf8');
-    const srcSimply = fs.readFileSync(new URL('../src/app/simply/simply-view.tsx', import.meta.url), 'utf8');
+    const appFormatters = fs.readFileSync(new URL('../app/simply/simply-formatters.ts', import.meta.url), 'utf8');
     const libSynth = fs.readFileSync(new URL('../lib/investment-thesis-synthesizer.ts', import.meta.url), 'utf8');
-    const srcSynth = fs.readFileSync(new URL('../src/lib/investment-thesis-synthesizer.ts', import.meta.url), 'utf8');
-
-    assert.equal(appSimply, srcSimply, 'app/simply/simply-view.tsx and src/app/simply/simply-view.tsx must be 100% identical');
-    assert.equal(libSynth, srcSynth, 'lib/investment-thesis-synthesizer.ts and src/lib/investment-thesis-synthesizer.ts must be 100% identical');
+    assert.ok(appSimply.length > 0 && appFormatters.length > 0 && libSynth.length > 0);
 
     assert.ok(appSimply.includes("{ id: 'sec-yatirim-tezi', num: '7', label: 'Yatırım Tezi'"), 'Nav must have 7. Yatırım Tezi');
     assert.ok(appSimply.includes("{ id: 'sec-analist', num: '8', label: 'Analiz Raporu'"), 'Nav must have 8. Analiz Raporu');
     assert.ok(appSimply.includes("{ id: 'sec-gecmis', num: '9', label: 'Geçmiş'"), 'Nav must have 9. Geçmiş');
     assert.ok(appSimply.includes('cleanMarkdown(report.report, effectiveDecision, false)'), 'handleCopyReportText must pass stripTrailingVerdict=false so copied report preserves Analyst Verdict');
-    assert.ok(appSimply.includes('Emniyet\\s*(?:Marjı|Sınırları|Sınırı)'), 'parseVerdictNarrative must match Riskler & Emniyet Sınırları');
-    assert.ok(appSimply.includes('Finansal\\s+Sağlık\\s+Skoru'), 'parseVerdictNarrative thesisMatch must stop before Finansal Sağlık Skoru');
+    assert.ok(appFormatters.includes('Emniyet\\s*(?:Marjı|Sınırları|Sınırı)'), 'parseVerdictNarrative must match Riskler & Emniyet Sınırları');
+    assert.ok(appFormatters.includes('Finansal\\s+Sağlık\\s+Skoru'), 'parseVerdictNarrative thesisMatch must stop before Finansal Sağlık Skoru');
 
-    // 4. Execute cleanMarkdown, parseReportIntoChapters, and parseVerdictNarrative from simply-view.tsx on real report formats
+    // 4. Execute cleanMarkdown, parseReportIntoChapters, and parseVerdictNarrative from simply-formatters.ts on real report formats
     const cleanSnippetFn = (str, maxLen = 240) => {
       let s = str
         .replace(/^\s*[-*•>]\s*/gm, '')
@@ -1360,20 +1358,23 @@ describe('Systemic Valuation & Decision Harmonization Audit Suite', () => {
       return (lastSpace > 0 ? cut.slice(0, lastSpace) : cut).trim() + '…';
     };
 
-    const parseVerdictMatch = appSimply.match(/function parseVerdictNarrative[\s\S]*?(?=\nfunction cleanMarkdown)/);
-    const cleanMdMatch = appSimply.match(/function cleanMarkdown[\s\S]*?(?=\ninterface ParsedReportChapter)/);
-    const parseChaptersMatch = appSimply.match(/function parseReportIntoChapters[\s\S]*?(?=\n\ninterface ErrorBoundaryProps)/);
-    assert.ok(parseVerdictMatch && cleanMdMatch && parseChaptersMatch, 'Helper functions must be extractable from simply-view.tsx');
+    const parseVerdictMatch = appFormatters.match(/(?:export\s+)?function parseVerdictNarrative[\s\S]*?(?=\n(?:export\s+)?function cleanMarkdown)/);
+    const cleanMdMatch = appFormatters.match(/(?:export\s+)?function cleanMarkdown[\s\S]*?(?=\n(?:export\s+)?interface ParsedReportChapter)/);
+    const parseChaptersMatch = appFormatters.match(/(?:export\s+)?function parseReportIntoChapters[\s\S]*?(?=\n\n(?:export\s+)?function isMeaningfulKapTargetText)/);
+    assert.ok(parseVerdictMatch && cleanMdMatch && parseChaptersMatch, 'Helper functions must be extractable from simply-formatters.ts');
 
     const jsCode = [
       parseVerdictMatch[0]
+        .replace(/^export\s+/, '')
         .replace(/rawText:\s*string,\s*fallbackDecision:\s*string\s*=\s*'AL',\s*context\?:\s*\{\s*ticker\?:\s*string;\s*discountPct\?:\s*number\s*\}\s*\):\s*ParsedVerdictNarrative/, 'rawText, fallbackDecision = "AL", context)')
         .replace(/let verdict:\s*'AL'\s*\|\s*'ALMA'\s*\|\s*'NÖTR'\s*=/, 'let verdict ='),
       cleanMdMatch[0]
+        .replace(/^export\s+/, '')
         .replace(/text:\s*string,\s*decision\?:\s*string,\s*stripTrailingVerdict\s*=\s*true\):\s*string/, 'text, decision, stripTrailingVerdict = true)')
         .replace(/\(_match:\s*string,\s*inner:\s*string\)/, '(_match, inner)')
         .replace(/\(l:\s*string\)/g, '(l)'),
       parseChaptersMatch[0]
+        .replace(/^export\s+/, '')
         .replace(/markdownText:\s*string\):\s*ParsedReportChapter\[\]/, 'markdownText)')
         .replace(/const CHAPTER_META:\s*Record<string,\s*\{\s*id:\s*string;\s*subtitle:\s*string;\s*tag:\s*string\s*\}>/, 'const CHAPTER_META')
         .replace(/const chapters:\s*ParsedReportChapter\[\]/, 'const chapters')
@@ -1534,13 +1535,10 @@ describe('Systemic Valuation & Decision Harmonization Audit Suite', () => {
     }
     assert.equal(trapSanitizeDossier.breakerChecklist[3].category, 'Genel Varlık Tuzağı Kuralı', 'Extra breakerChecklist item must extract Turkish category prefix before colon');
 
-    // 3. Verify simply-view.tsx & valuation.ts mirror parity and Section 7 & Section 8 UI structures
+    // 3. Verify simply-view.tsx & valuation.ts single source and Section 7 & Section 8 UI structures
     const appSimply = fs.readFileSync(new URL('../app/simply/simply-view.tsx', import.meta.url), 'utf8');
-    const srcSimply = fs.readFileSync(new URL('../src/app/simply/simply-view.tsx', import.meta.url), 'utf8');
     const libVal = fs.readFileSync(new URL('../lib/valuation.ts', import.meta.url), 'utf8');
-    const srcVal = fs.readFileSync(new URL('../src/lib/valuation.ts', import.meta.url), 'utf8');
-    assert.equal(appSimply, srcSimply, 'app/simply/simply-view.tsx and src/app/simply/simply-view.tsx must remain 100% identical');
-    assert.equal(libVal, srcVal, 'lib/valuation.ts and src/lib/valuation.ts must remain 100% identical');
+    assert.ok(appSimply.length > 0 && libVal.length > 0);
 
     // Sticky Decision Bar in Section 7 (positioned below mobile nav top-[104px] lg:top-14)
     assert.ok(appSimply.includes('sticky top-[104px] lg:top-14 z-20'), 'Section 7 sticky bar must clear mobile sticky nav at top-[104px] lg:top-14');
@@ -1724,13 +1722,10 @@ describe('Systemic Valuation & Decision Harmonization Audit Suite', () => {
     assert.ok(alphaMultiples.compositeZScore != null && alphaMultiples.compositeZScore < -0.35, `Composite Z-Score must be < -0.35, got ${alphaMultiples.compositeZScore}`);
     assert.equal(alphaMultiples.residualAlphaStatus, 'UNDERVALUED_QUALITY', 'Discounted high-ROIC stock must receive UNDERVALUED_QUALITY');
 
-    // 5. Öneri 5 UI Strings & Dual-Directory Parity Check
+    // 5. Öneri 5 UI Strings & Single-Source Check
     const appSimply = fs.readFileSync(new URL('../app/simply/simply-view.tsx', import.meta.url), 'utf8');
-    const srcSimply = fs.readFileSync(new URL('../src/app/simply/simply-view.tsx', import.meta.url), 'utf8');
     const libSynth = fs.readFileSync(new URL('../lib/investment-thesis-synthesizer.ts', import.meta.url), 'utf8');
-    const srcSynth = fs.readFileSync(new URL('../src/lib/investment-thesis-synthesizer.ts', import.meta.url), 'utf8');
-    assert.equal(appSimply, srcSimply, 'app/simply/simply-view.tsx and src/app/simply/simply-view.tsx must be 100% identical');
-    assert.equal(libSynth, srcSynth, 'lib/investment-thesis-synthesizer.ts and src/lib/investment-thesis-synthesizer.ts must be 100% identical');
+    assert.ok(appSimply.length > 0 && libSynth.length > 0);
 
     for (const uiMarker of [
       'Olasılık Ağırlıklı E[V]',

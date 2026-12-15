@@ -5,8 +5,8 @@ import {
   isValidTicker,
   isValidReportId,
   validateDeleteReportParams,
-  authorizeApiMutation,
-  checkRateLimit,
+  authorizeApiMutationAsync,
+  checkRateLimitAsync,
   readBoundedJsonBody,
 } from '@/lib/security';
 import { clearBistCache } from '@/lib/bist-service';
@@ -108,7 +108,7 @@ async function fetchReportChunksByIds(supabase: any, targetIds: string[]): Promi
 // GET: Değerleme raporlarını buluttan, delta farkıyla (?since=) veya ticker/id bazında çek
 export async function GET(req: Request) {
   try {
-    const rl = checkRateLimit(req, 'reports_get', 120, 60_000);
+    const rl = await checkRateLimitAsync(req, 'reports_get', 120, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { success: false, message: 'Çok fazla istek gönderildi.' },
@@ -419,7 +419,7 @@ export async function GET(req: Request) {
 // POST: Yeni değerleme raporunu buluta kaydet / güncelle
 export async function POST(req: Request) {
   try {
-    const rl = checkRateLimit(req, 'reports_post', 60, 60_000);
+    const rl = await checkRateLimitAsync(req, 'reports_post', 60, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { success: false, message: 'Çok fazla kayıt isteği gönderildi. Lütfen bekleyin.' },
@@ -427,7 +427,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const auth = authorizeApiMutation(req);
+    const auth = await authorizeApiMutationAsync(req);
     if (!auth.authorized) {
       return NextResponse.json(
         { success: false, message: auth.reason || 'Yetkisiz işlem.' },
@@ -613,7 +613,7 @@ export async function POST(req: Request) {
 // DELETE: Raporu buluttan güvenli ve kesin eşleşme ile sil
 export async function DELETE(req: Request) {
   try {
-    const rl = checkRateLimit(req, 'reports_delete', 30, 60_000);
+    const rl = await checkRateLimitAsync(req, 'reports_delete', 30, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { success: false, message: 'Çok fazla silme isteği gönderildi. Lütfen bekleyin.' },
@@ -633,7 +633,7 @@ export async function DELETE(req: Request) {
       );
     }
 
-    const auth = authorizeApiMutation(req, {
+    const auth = await authorizeApiMutationAsync(req, {
       requireAdminTokenForBulk: true,
       isBulkAction: !validation.cleanId,
     });

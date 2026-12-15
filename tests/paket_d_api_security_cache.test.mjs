@@ -7,15 +7,21 @@ import module from 'node:module';
 import { pathToFileURL } from 'node:url';
 
 // Register `@/` path alias + `next/server` resolution so live Next.js App Router API routes run directly in node:test
-let hooksRegistered = false;
-if (!hooksRegistered && typeof module.registerHooks === 'function') {
-  hooksRegistered = true;
+if (!globalThis.__finAnalizHooksRegistered && typeof module.registerHooks === 'function') {
+  globalThis.__finAnalizHooksRegistered = true;
   module.registerHooks({
     resolve(specifier, context, nextResolve) {
       if (specifier.startsWith('@/')) {
         const rel = specifier.slice(2);
         const direct = path.resolve(process.cwd(), rel);
-        const candidate = fs.existsSync(direct) ? direct : `${direct}.ts`;
+        const candidate =
+          fs.existsSync(direct) && fs.statSync(direct).isFile()
+            ? direct
+            : fs.existsSync(`${direct}.ts`)
+              ? `${direct}.ts`
+              : fs.existsSync(`${direct}.tsx`)
+                ? `${direct}.tsx`
+                : path.join(direct, 'index.ts');
         return { url: pathToFileURL(candidate).href, shortCircuit: true };
       }
       if (specifier === 'next/server') {
@@ -62,23 +68,11 @@ function sha256File(filePath) {
 }
 
 describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Directory Parity', () => {
-  it('1. 100% Directory Mirror Parity between lib/ <-> src/lib/ AND app/ <-> src/app/', () => {
-    for (const [dirA, dirB] of [
-      ['lib', 'src/lib'],
-      ['app', 'src/app'],
-    ]) {
-      const absA = path.resolve(process.cwd(), dirA);
-      const absB = path.resolve(process.cwd(), dirB);
-      const filesA = collectFilesRecursive(absA);
-      const filesB = collectFilesRecursive(absB);
-      assert.deepEqual(filesA, filesB, `File lists must match between ${dirA} and ${dirB}`);
-      for (const rel of filesA) {
-        assert.equal(
-          sha256File(path.join(absA, rel)),
-          sha256File(path.join(absB, rel)),
-          `SHA-256 mismatch: ${dirA}/${rel} !== ${dirB}/${rel}`
-        );
-      }
+  it('1. Single-Source Integrity: lib/ & app/ exist without duplicate src/ directory', () => {
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), 'src')), false, 'Duplicate src/ directory must be removed');
+    for (const dir of ['lib', 'app']) {
+      const files = collectFilesRecursive(path.resolve(process.cwd(), dir));
+      assert.ok(files.length > 0, `Canonical ${dir}/ directory must contain source files`);
     }
   });
 
@@ -200,16 +194,16 @@ describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Direc
 
   it('4. Runtime API Handlers: /api/reports, /api/export, /api/feed, /api/bist, /api/analyze, /api/extract, /api/analyze-pdf', async () => {
     resetRateLimitBuckets();
-    const reportsRoute = await import('../src/app/api/reports/route.ts');
-    const exportRoute = await import('../src/app/api/export/route.ts');
-    const feedRoute = await import('../src/app/api/feed/route.ts');
-    const bistRoute = await import('../src/app/api/bist/route.ts');
-    const companyRoute = await import('../src/app/api/company-details/route.ts');
-    const kapRoute = await import('../src/app/api/kap-audit/route.ts');
-    const cardRoute = await import('../src/app/api/cockpit/card/route.ts');
-    const analyzeRoute = await import('../src/app/api/analyze/route.ts');
-    const extractRoute = await import('../src/app/api/extract/route.ts');
-    const analyzePdfRoute = await import('../src/app/api/analyze-pdf/route.ts');
+    const reportsRoute = await import('../app/api/reports/route.ts');
+    const exportRoute = await import('../app/api/export/route.ts');
+    const feedRoute = await import('../app/api/feed/route.ts');
+    const bistRoute = await import('../app/api/bist/route.ts');
+    const companyRoute = await import('../app/api/company-details/route.ts');
+    const kapRoute = await import('../app/api/kap-audit/route.ts');
+    const cardRoute = await import('../app/api/cockpit/card/route.ts');
+    const analyzeRoute = await import('../app/api/analyze/route.ts');
+    const extractRoute = await import('../app/api/extract/route.ts');
+    const analyzePdfRoute = await import('../app/api/analyze-pdf/route.ts');
 
     const prevApiSecret = process.env.API_SECRET_KEY;
     const prevAdminToken = process.env.ADMIN_API_TOKEN;
@@ -254,7 +248,7 @@ describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Direc
       const exportBad = await exportRoute.GET(new Request('http://localhost:3000/api/export?ticker=%%'));
       assert.equal(exportBad.status, 400);
       assert.equal(exportBad.headers.get('cache-control'), 'private, no-store');
-      const exportCode = fs.readFileSync(path.resolve('src/app/api/export/route.ts'), 'utf8');
+      const exportCode = fs.readFileSync(path.resolve('app/api/export/route.ts'), 'utf8');
       assert.ok(exportCode.includes("'X-Content-Type-Options': 'nosniff'"));
       assert.ok(exportCode.includes('Content-Disposition'));
 
@@ -449,7 +443,7 @@ describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Direc
   });
 
   it('7. Supabase Egress & Quota Optimization: Snapshot History Archiving, Single-Row-Per-Ticker, Delta Sync & Zero Daily Write Storm', async () => {
-    const reportsRoute = await import('../src/app/api/reports/route.ts');
+    const reportsRoute = await import('../app/api/reports/route.ts');
 
     // A. ?ids= validation blocks invalid IDs with 400
     resetRateLimitBuckets();
@@ -517,11 +511,11 @@ describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Direc
     assert.ok(snapshotBytes < fullOldRowBytes * 0.03, 'Snapshot archiving must cut per-revision storage by >97%');
 
     // C. Source invariants: no daily 40-report write storm, single-row-per-ticker cleanup & delta sync enabled
-    const pageSource = fs.readFileSync(path.resolve('src/app/page.tsx'), 'utf8');
+    const pageSource = fs.readFileSync(path.resolve('app/page.tsx'), 'utf8');
     assert.equal(pageSource.includes('schemaStale || !doneToday'), false, 'Daily 40-report background write storm must be removed');
     assert.ok(pageSource.includes('/api/reports?since='), 'Client syncWithCloud must use incremental ?since= delta sync');
 
-    const routeSource = fs.readFileSync(path.resolve('src/app/api/reports/route.ts'), 'utf8');
+    const routeSource = fs.readFileSync(path.resolve('app/api/reports/route.ts'), 'utf8');
     assert.ok(routeSource.includes('isDelta: true'), '/api/reports must support delta sync responses');
     assert.ok(routeSource.includes(".delete()\n        .eq('ticker', cleanTicker)\n        .neq('id', cleanId)"), '/api/reports POST must delete all superseded rows of the same ticker');
   });
@@ -938,7 +932,7 @@ describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Direc
     assert.ok(emptyScore.dataCompletenessPct < 50, `Empty financials must report <50% completeness, got ${emptyScore.dataCompletenessPct}`);
 
     // 4. EVDS3 dynamic dates & foundCommercial/foundDeposit loop guards
-    const macroSource = fs.readFileSync(path.resolve('src/lib/macro-service.ts'), 'utf8');
+    const macroSource = fs.readFileSync(path.resolve('lib/macro-service.ts'), 'utf8');
     assert.equal(macroSource.includes('endDate=31-12-2026'), false, 'macro-service must not hardcode endDate=31-12-2026');
     assert.ok(macroSource.includes('foundCommercial') && macroSource.includes('foundDeposit'), 'EVDS3 banking loop must use found* guards');
   });
@@ -1060,7 +1054,7 @@ describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Direc
 
     // G. /api/live-prices route contract, validation & mirror parity
     resetRateLimitBuckets();
-    const livePricesRoute = await import('../src/app/api/live-prices/route.ts');
+    const livePricesRoute = await import('../app/api/live-prices/route.ts');
     const routeExports = Object.keys(livePricesRoute).filter((k) => k !== 'default' && k !== '__esModule').sort();
     assert.deepEqual(routeExports, ['GET', 'dynamic', 'maxDuration', 'runtime']);
 
@@ -1070,9 +1064,7 @@ describe('Paket D: Security, Auth, Rate Limiting, Cache, API Routes & 100% Direc
     const emptyTickersRes = await livePricesRoute.GET(new Request('http://localhost:3000/api/live-prices?tickers='));
     assert.equal(emptyTickersRes.status, 400, '/api/live-prices must reject empty tickers param with 400');
 
-    const hSrc = crypto.createHash('sha256').update(fs.readFileSync(path.resolve('src/app/api/live-prices/route.ts'))).digest('hex');
-    const hMir = crypto.createHash('sha256').update(fs.readFileSync(path.resolve('app/api/live-prices/route.ts'))).digest('hex');
-    assert.equal(hSrc, hMir, 'src/app/api/live-prices/route.ts and app/api/live-prices/route.ts must match byte-for-byte');
+    assert.ok(fs.existsSync(path.resolve('app/api/live-prices/route.ts')), 'app/api/live-prices/route.ts must exist');
 
     // H. Trailing dividend yield synthesis from dividends_paid + share_count & shallow float USD depth caution
     const divSynthReport = {

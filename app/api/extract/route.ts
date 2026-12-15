@@ -22,8 +22,8 @@ import { extractSmartDocumentText, splitScannedPdfIntoChunks, type DocumentCateg
 import {
   normalizeTicker,
   isValidTicker,
-  authorizeApiMutation,
-  checkRateLimit,
+  authorizeApiMutationAsync,
+  checkRateLimitAsync,
   sanitizePromptInput,
   readBoundedJsonBody,
 } from '@/lib/security';
@@ -470,7 +470,7 @@ function mergeFinancialHistoryBatches(results: any[]): any {
 
 export async function POST(req: Request) {
   try {
-    const rl = checkRateLimit(req, 'extract', 25, 60_000);
+    const rl = await checkRateLimitAsync(req, 'extract', 25, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: 'Çok fazla belge çıkarım isteği gönderildi. Lütfen bekleyin.', retryAfter: rl.retryAfterSec, isRateLimit: true },
@@ -478,7 +478,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const auth = authorizeApiMutation(req);
+    const auth = await authorizeApiMutationAsync(req);
     if (!auth.authorized) {
       return NextResponse.json(
         { error: auth.reason || 'Yetkisiz işlem.' },

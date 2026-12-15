@@ -171,24 +171,25 @@ describe('KAP Disclosure Intelligence & Redesigned Panel UI/UX Verification Suit
     }
   });
 
-  it('6. UI/UX Redesign, Tactile Micro-Interaction System & Mirror Parity', () => {
-    const mirrorPairs = [
-      ['app/components/tactile-feedback.tsx', 'src/app/components/tactile-feedback.tsx'],
-      ['app/api/feed/route.ts', 'src/app/api/feed/route.ts'],
-      ['app/layout.tsx', 'src/app/layout.tsx'],
-      ['app/globals.css', 'src/app/globals.css'],
-      ['app/page.tsx', 'src/app/page.tsx'],
-      ['app/components/market-cockpit.tsx', 'src/app/components/market-cockpit.tsx'],
-      ['app/components/spotlight-search.tsx', 'src/app/components/spotlight-search.tsx'],
-      ['app/components/login-modal.tsx', 'src/app/components/login-modal.tsx'],
-      ['app/simply/simply-view.tsx', 'src/app/simply/simply-view.tsx'],
-      ['app/simply/snowflake-radar.tsx', 'src/app/simply/snowflake-radar.tsx'],
-      ['lib/news-service.ts', 'src/lib/news-service.ts'],
-      ['lib/portfolio-architect.ts', 'src/lib/portfolio-architect.ts'],
+  it('6. UI/UX Redesign, Tactile Micro-Interaction System & Single-Source Integrity', () => {
+    const canonicalFiles = [
+      'app/components/tactile-feedback.tsx',
+      'app/api/feed/route.ts',
+      'app/layout.tsx',
+      'app/globals.css',
+      'app/page.tsx',
+      'app/components/market-cockpit.tsx',
+      'app/components/spotlight-search.tsx',
+      'app/components/login-modal.tsx',
+      'app/simply/simply-view.tsx',
+      'app/simply/snowflake-radar.tsx',
+      'lib/news-service.ts',
+      'lib/portfolio-architect.ts',
     ];
-    for (const [a, b] of mirrorPairs) {
-      assert.equal(sha256(a), sha256(b), `Mirror SHA-256 mismatch: ${a} !== ${b}`);
+    for (const rel of canonicalFiles) {
+      assert.ok(fs.existsSync(path.join(ROOT, rel)), `Missing canonical file: ${rel}`);
     }
+    assert.equal(fs.existsSync(path.join(ROOT, 'src')), false, 'Duplicate src/ directory must not exist');
 
     const layoutSrc = fs.readFileSync(path.join(ROOT, 'app/layout.tsx'), 'utf8');
     assert.ok(layoutSrc.includes('<TactileFeedback />'), 'TactileFeedback must be mounted in RootLayout');
@@ -489,9 +490,9 @@ describe('KAP Disclosure Intelligence & Redesigned Panel UI/UX Verification Suit
     assert.equal(frotoRow?.orderAmountTry, 0, 'Skipped holding must receive 0 TL top-up');
     assert.ok((tborgRow?.orderAmountTry || 0) > (tuprsRow?.orderAmountTry || 0), 'Underweight TBORG must receive larger top-up than overweight TUPRS');
 
-    // C. Mirror Dosya Eşitliği Doğrulaması
-    assert.equal(sha256('src/lib/portfolio-architect.ts'), sha256('lib/portfolio-architect.ts'));
-    assert.equal(sha256('src/app/page.tsx'), sha256('app/page.tsx'));
+    // C. Tek Kaynak Dosya Varlığı Doğrulaması
+    assert.ok(fs.existsSync('lib/portfolio-architect.ts'));
+    assert.ok(fs.existsSync('app/page.tsx'));
   });
 
   it('10. Risk-Free Rate (38%) Model Portfolio Hurdle, MACKO Valuation/Peer/Singularity Fixes & Full 4-File Mirror Parity', () => {
@@ -639,11 +640,11 @@ describe('KAP Disclosure Intelligence & Redesigned Panel UI/UX Verification Suit
     assert.equal(multRes.benchmark.pbMedian, 2.98);
     assert.equal(multRes.benchmark.evEbitdaMedian, 11.01);
 
-    // 3. Tüm 4 Mirror Dosya SHA-256 Eşitliği Doğrulaması
-    assert.equal(sha256('src/lib/valuation.ts'), sha256('lib/valuation.ts'));
-    assert.equal(sha256('src/lib/portfolio-architect.ts'), sha256('lib/portfolio-architect.ts'));
-    assert.equal(sha256('src/app/simply/simply-view.tsx'), sha256('app/simply/simply-view.tsx'));
-    assert.equal(sha256('src/app/page.tsx'), sha256('app/page.tsx'));
+    // 3. Tek Kaynak Dosya Varlığı Doğrulaması
+    assert.ok(fs.existsSync('lib/valuation.ts'));
+    assert.ok(fs.existsSync('lib/portfolio-architect.ts'));
+    assert.ok(fs.existsSync('app/simply/simply-view.tsx'));
+    assert.ok(fs.existsSync('app/page.tsx'));
   });
 
   it('11. Non-Trap NOTR Satellite Allocation (MGROS/RGYAS), Zero Phantom Weight on ALMA/Traps, Frozen-Pool Deficit Isolation & Custom Target Weight (%)', () => {

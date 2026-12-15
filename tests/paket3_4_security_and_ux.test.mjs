@@ -59,26 +59,24 @@ test('Paket 3 & 4: Security Hardening, App Router Boundaries & Non-Blocking UX',
   });
 
   await t.test('3.4 analyze and extract routes use readBoundedJsonBody instead of raw req.json()', () => {
-    const analyzeSrc = fs.readFileSync(path.join(process.cwd(), 'src/app/api/analyze/route.ts'), 'utf8');
-    const extractSrc = fs.readFileSync(path.join(process.cwd(), 'src/app/api/extract/route.ts'), 'utf8');
+    const analyzeSrc = fs.readFileSync(path.join(process.cwd(), 'app/api/analyze/route.ts'), 'utf8');
+    const extractSrc = fs.readFileSync(path.join(process.cwd(), 'app/api/extract/route.ts'), 'utf8');
     assert.ok(analyzeSrc.includes('readBoundedJsonBody('), 'analyze/route.ts must use readBoundedJsonBody');
     assert.ok(!analyzeSrc.includes('await req.json()'), 'analyze/route.ts must not call raw await req.json()');
     assert.ok(extractSrc.includes('readBoundedJsonBody('), 'extract/route.ts must use readBoundedJsonBody');
     assert.ok(!extractSrc.includes('await req.json()'), 'extract/route.ts must not call raw await req.json()');
   });
 
-  await t.test('4.1 App Router boundary files (error.tsx, not-found.tsx, loading.tsx) exist and match mirrors', () => {
+  await t.test('4.1 App Router boundary files (error.tsx, not-found.tsx, loading.tsx) exist in single source app/', () => {
     for (const rel of ['app/error.tsx', 'app/not-found.tsx', 'app/loading.tsx']) {
-      const srcPath = path.join(process.cwd(), 'src', rel);
       const appPath = path.join(process.cwd(), rel);
-      assert.ok(fs.existsSync(srcPath), `Missing src/${rel}`);
       assert.ok(fs.existsSync(appPath), `Missing ${rel}`);
-      assert.equal(sha256(srcPath), sha256(appPath), `Mirror mismatch for ${rel}`);
     }
+    assert.equal(fs.existsSync(path.join(process.cwd(), 'src')), false, 'src/ duplicate mirror must not exist');
   });
 
   await t.test('4.2 page.tsx removes all native blocking alert/confirm/prompt dialogs', () => {
-    const pageSrc = fs.readFileSync(path.join(process.cwd(), 'src/app/page.tsx'), 'utf8');
+    const pageSrc = fs.readFileSync(path.join(process.cwd(), 'app/page.tsx'), 'utf8');
     assert.equal(/\b(alert|confirm|prompt)\(/.test(pageSrc), false, 'page.tsx must not use native alert/confirm/prompt');
     assert.ok(pageSrc.includes('pendingDeleteReport'), 'page.tsx must render non-blocking delete confirmation modal');
     assert.ok(pageSrc.includes('showUiToast'), 'page.tsx must use non-blocking toast notifications');

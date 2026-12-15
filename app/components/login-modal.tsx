@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Lock, Mail, User, ShieldCheck, Sparkles, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { FairValueLogo } from '../page';
+import { getSupabaseBrowser } from '@/lib/supabase';
 
 export interface UserSession {
   name: string;
@@ -11,6 +12,9 @@ export interface UserSession {
   isLoggedIn: boolean;
   role?: string;
   loginTime: string;
+  accessToken?: string;
+  userId?: string;
+  authProvider?: 'supabase' | 'demo';
 }
 
 interface LoginModalProps {
@@ -41,9 +45,10 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
 
     if (!email || !password) {
       setError('Lütfen e-posta ve şifrenizi girin.');
@@ -56,8 +61,88 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
     }
 
     setIsSubmitting(true);
-    setTimeout(() => {
-      setIsSubmitting(false);
+    const persistUserSession = (session: UserSession) => {
+      try {
+        if (rememberMe) {
+          localStorage.setItem('fair_value_user', JSON.stringify(session));
+          sessionStorage.removeItem('fair_value_user');
+        } else {
+          sessionStorage.setItem('fair_value_user', JSON.stringify(session));
+          localStorage.removeItem('fair_value_user');
+        }
+      } catch {}
+    };
+
+    try {
+      const supabase = getSupabaseBrowser();
+      if (supabase) {
+        if (mode === 'register') {
+          const { data, error: signUpErr } = await supabase.auth.signUp({
+            email: email.trim(),
+            password,
+            options: { data: { full_name: name.trim() } },
+          });
+          if (signUpErr) {
+            setIsSubmitting(false);
+            setError(signUpErr.message || 'Kayıt işlemi başarısız oldu.');
+            return;
+          }
+          if (!data.session) {
+            setIsSubmitting(false);
+            setInfoMessage('Kayıt alındı. Lütfen e-posta adresinize gönderilen doğrulama bağlantısını onaylayın.');
+            return;
+          }
+          const userName = name.trim() || data.user?.email?.split('@')[0] || 'Yatırımcı';
+          const initials = userName.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase() || 'TR';
+          const session: UserSession = {
+            name: userName,
+            email: data.user?.email || email.trim(),
+            initials,
+            isLoggedIn: true,
+            role: String(data.user?.app_metadata?.role || '').toLowerCase() === 'admin' ? 'Yönetici Analist' : 'Doğrulanmış Yatırımcı',
+            loginTime: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+            accessToken: data.session.access_token,
+            userId: data.user?.id,
+            authProvider: 'supabase',
+          };
+          persistUserSession(session);
+          setIsSubmitting(false);
+          onLoginSuccess(session);
+          onClose();
+          return;
+        } else {
+          const { data, error: signInErr } = await supabase.auth.signInWithPassword({
+            email: email.trim(),
+            password,
+          });
+          if (signInErr || !data.session) {
+            setIsSubmitting(false);
+            setError(signInErr?.message || 'E-posta veya şifre doğrulanamadı.');
+            return;
+          }
+          const metaName = String(data.user?.user_metadata?.full_name || '').trim();
+          const userName = metaName || data.user?.email?.split('@')[0] || email.split('@')[0];
+          const initials = userName.split(' ').map(n => n[0]).slice(0, 2).join('').toUpperCase() || 'TR';
+          const session: UserSession = {
+            name: userName,
+            email: data.user?.email || email.trim(),
+            initials,
+            isLoggedIn: true,
+            role: String(data.user?.app_metadata?.role || '').toLowerCase() === 'admin' ? 'Yönetici Analist' : 'Doğrulanmış Yatırımcı',
+            loginTime: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+            accessToken: data.session.access_token,
+            userId: data.user?.id,
+            authProvider: 'supabase',
+          };
+          persistUserSession(session);
+          setIsSubmitting(false);
+          onLoginSuccess(session);
+          onClose();
+          return;
+        }
+      }
+
+      // Yerel geliştirme veya Supabase Auth yapılandırılmamışsa demo dışı hafif oturum
       const userName = mode === 'register' ? name : (name || email.split('@')[0]);
       const initials = userName
         .split(' ')
@@ -72,22 +157,17 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
         initials,
         isLoggedIn: true,
         role: 'Bireysel Yatırımcı',
-        loginTime: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+        loginTime: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+        authProvider: 'demo',
       };
-
-      try {
-        if (rememberMe) {
-          localStorage.setItem('fair_value_user', JSON.stringify(session));
-          sessionStorage.removeItem('fair_value_user');
-        } else {
-          sessionStorage.setItem('fair_value_user', JSON.stringify(session));
-          localStorage.removeItem('fair_value_user');
-        }
-      } catch {}
-
+      persistUserSession(session);
+      setIsSubmitting(false);
       onLoginSuccess(session);
       onClose();
-    }, 400);
+    } catch (err: any) {
+      setIsSubmitting(false);
+      setError(err?.message || 'Oturum açılırken beklenmeyen bir hata oluştu.');
+    }
   };
 
   const handleDemoLogin = () => {
@@ -97,7 +177,8 @@ export default function LoginModal({ isOpen, onClose, onLoginSuccess }: LoginMod
       initials: 'DY',
       isLoggedIn: true,
       role: 'Misafir Yatırımcı',
-      loginTime: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
+      loginTime: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }),
+      authProvider: 'demo',
     };
 
     try {

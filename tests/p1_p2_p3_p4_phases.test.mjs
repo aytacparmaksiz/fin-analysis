@@ -55,22 +55,21 @@ test('Phases P1-P2-P3-P4 Comprehensive Verification Suite', async (t) => {
     assert.ok(!adapterContent.includes('revenue * 0.04'), 'Synthetic 4% capex must not exist');
   });
 
-  await t.test('3. P2 (Parity & Consolidation) Verification: 100% Mirror Parity', () => {
-    const pairs = [
-      ['lib/bist-service.ts', 'src/lib/bist-service.ts'],
-      ['lib/isyatirim-service.ts', 'src/lib/isyatirim-service.ts'],
-      ['lib/isyatirim-adapter.ts', 'src/lib/isyatirim-adapter.ts'],
-      ['lib/valuation.ts', 'src/lib/valuation.ts'],
-      ['lib/security.ts', 'src/lib/security.ts'],
-      ['app/api/analyze/route.ts', 'src/app/api/analyze/route.ts'],
-      ['app/page.tsx', 'src/app/page.tsx']
+  await t.test('3. P2 (Single Source Consolidation) Verification', () => {
+    const canonicalFiles = [
+      'lib/bist-service.ts',
+      'lib/isyatirim-service.ts',
+      'lib/isyatirim-adapter.ts',
+      'lib/valuation.ts',
+      'lib/security.ts',
+      'app/api/analyze/route.ts',
+      'app/page.tsx'
     ];
 
-    for (const [f1, f2] of pairs) {
-      const c1 = fs.readFileSync(path.resolve(f1), 'utf8');
-      const c2 = fs.readFileSync(path.resolve(f2), 'utf8');
-      assert.strictEqual(c1, c2, `Files ${f1} and ${f2} must have 100% exact parity`);
+    for (const f1 of canonicalFiles) {
+      assert.ok(fs.existsSync(path.resolve(f1)), `Canonical file ${f1} must exist`);
     }
+    assert.equal(fs.existsSync(path.resolve('src')), false, 'Duplicate src/ directory must be removed');
 
     // Number precision assertions
     assert.strictEqual(parseFinancialNumber('1.234,56'), 1234.56);

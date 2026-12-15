@@ -66,26 +66,16 @@ test('Company News Feed and Terminal V7 Enhancements Test Suite', async (t) => {
 
   await t.test('5. Typography: IBM Plex Sans is enforced in globals.css (no serif font override)', () => {
     const rootCss = fs.readFileSync(path.resolve('app/globals.css'), 'utf-8');
-    const srcCss = fs.readFileSync(path.resolve('src/app/globals.css'), 'utf-8');
 
     // Root check
     assert.ok(rootCss.includes("--font-sans: var(--font-ibm-plex-sans), 'IBM Plex Sans'"));
     assert.ok(rootCss.includes("--font-serif: var(--font-ibm-plex-sans), 'IBM Plex Sans'"));
     assert.ok(rootCss.includes("h1, h2, h3, h4, .font-serif {\n  font-family: var(--font-ibm-plex-sans), 'IBM Plex Sans'"));
-
-    // Sync check
-    assert.equal(rootCss, srcCss, 'app/globals.css and src/app/globals.css must be identical');
   });
 
-  await t.test('6. Dual Directory Rule: app/page.tsx and src/app/page.tsx parity', () => {
-    const rootPage = fs.readFileSync(path.resolve('app/page.tsx'), 'utf-8');
-    const srcPage = fs.readFileSync(path.resolve('src/app/page.tsx'), 'utf-8');
-    assert.equal(rootPage, srcPage, 'app/page.tsx and src/app/page.tsx must be identical');
-  });
-
-  await t.test('7. Dual Directory Rule: lib/news-service.ts and src/lib/news-service.ts parity', () => {
-    const rootService = fs.readFileSync(path.resolve('lib/news-service.ts'), 'utf-8');
-    const srcService = fs.readFileSync(path.resolve('src/lib/news-service.ts'), 'utf-8');
-    assert.equal(rootService, srcService, 'lib/news-service.ts and src/lib/news-service.ts must be identical');
+  await t.test('6. Single Source Rule: app/page.tsx, lib/news-service.ts exist and duplicate src/ is absent', () => {
+    assert.equal(fs.existsSync(path.resolve('src')), false, 'Duplicate src/ directory must not exist');
+    assert.ok(fs.existsSync(path.resolve('app/page.tsx')));
+    assert.ok(fs.existsSync(path.resolve('lib/news-service.ts')));
   });
 });

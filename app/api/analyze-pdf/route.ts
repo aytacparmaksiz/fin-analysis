@@ -11,8 +11,8 @@ import {
 import {
   normalizeTicker,
   isValidTicker,
-  authorizeApiMutation,
-  checkRateLimit,
+  authorizeApiMutationAsync,
+  checkRateLimitAsync,
   sanitizePromptInput,
 } from '@/lib/security';
 
@@ -30,7 +30,7 @@ export async function POST(req: Request) {
   const fileParts: any[] = [];
 
   try {
-    const rl = checkRateLimit(req, 'analyze_pdf', 15, 60_000);
+    const rl = await checkRateLimitAsync(req, 'analyze_pdf', 15, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: 'Çok fazla PDF analiz isteği gönderildi. Lütfen bekleyin.', retryAfter: rl.retryAfterSec, isRateLimit: true },
@@ -38,7 +38,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const auth = authorizeApiMutation(req);
+    const auth = await authorizeApiMutationAsync(req);
     if (!auth.authorized) {
       return NextResponse.json(
         { error: auth.reason || 'Yetkisiz işlem.' },

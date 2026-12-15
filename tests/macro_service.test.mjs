@@ -77,13 +77,12 @@ test('TCMB EVDS3 Macroeconomic Service & Dynamic WACC Suite', async (t) => {
     assert.ok(item.housing_price_annual_change > 10, 'Housing price annual change must be attached to history item');
   });
 
-  await t.test('4. Dual-directory parity check for macro-service.ts and valuation.ts', () => {
+  await t.test('4. Single-source integrity check for macro-service.ts and valuation.ts', () => {
+    assert.equal(fs.existsSync(path.resolve(process.cwd(), 'src')), false, 'Duplicate src/ directory must be removed');
     const rootMacro = path.resolve(process.cwd(), 'lib', 'macro-service.ts');
-    const srcMacro = path.resolve(process.cwd(), 'src', 'lib', 'macro-service.ts');
-    assert.equal(fs.readFileSync(rootMacro, 'utf8'), fs.readFileSync(srcMacro, 'utf8'), 'macro-service parity');
+    assert.ok(fs.existsSync(rootMacro), 'Canonical lib/macro-service.ts must exist');
 
     const rootVal = path.resolve(process.cwd(), 'lib', 'valuation.ts');
-    const srcVal = path.resolve(process.cwd(), 'src', 'lib', 'valuation.ts');
-    assert.equal(fs.readFileSync(rootVal, 'utf8'), fs.readFileSync(srcVal, 'utf8'), 'valuation parity');
+    assert.ok(fs.existsSync(rootVal), 'Canonical lib/valuation.ts must exist');
   });
 });

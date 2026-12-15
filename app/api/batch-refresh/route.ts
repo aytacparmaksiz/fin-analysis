@@ -1,8 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getSupabaseForAuthorizedWrite, isSupabaseConfigured } from '@/lib/supabase';
 import {
-  authorizeApiMutation,
-  checkRateLimit,
+  authorizeApiMutationAsync,
+  checkRateLimitAsync,
   isValidTicker,
   normalizeTicker,
   readBoundedJsonBody,
@@ -30,7 +30,7 @@ const BATCH_CONCURRENCY = 2;
 
 export async function POST(req: Request) {
   try {
-    const rl = checkRateLimit(req, 'batch_refresh', 60, 60_000);
+    const rl = await checkRateLimitAsync(req, 'batch_refresh', 60, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         {
@@ -42,7 +42,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const auth = authorizeApiMutation(req);
+    const auth = await authorizeApiMutationAsync(req);
     if (!auth.authorized) {
       return NextResponse.json(
         { success: false, error: auth.reason || 'Yetkisiz toplu güncelleme isteği.' },

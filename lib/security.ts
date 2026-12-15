@@ -5,6 +5,9 @@
  * hız sınırlama, girdi doğrulama ve prompt enjeksiyon koruma katmanı.
  */
 
+import { checkDistributedRateLimit, isDistributedRateLimitConfigured, resetDistributedRateLimitMemory } from './rate-limit.ts';
+import { verifySupabaseAccessToken } from './supabase.ts';
+
 // Borsa İstanbul ticker formatı: 2-10 karakter arası standart büyük harf ve rakam (örn. THYAO, ISCTR, AGESA)
 export const BIST_TICKER_REGEX = /^[A-Z0-9]{2,10}$/;
 
@@ -113,6 +116,7 @@ const MAX_RATE_BUCKETS = 2000;
 
 export function resetRateLimitBuckets(): void {
   rateLimitStore.clear();
+  resetDistributedRateLimitMemory();
 }
 
 export function checkRateLimit(
@@ -148,6 +152,24 @@ export function checkRateLimit(
     remaining: Math.max(0, maxRequests - history.length),
     retryAfterSec: 0,
   };
+}
+
+export async function checkRateLimitAsync(
+  req: Request,
+  bucket: string,
+  maxRequests: number,
+  windowMs = 60_000
+): Promise<{ allowed: boolean; remaining: number; retryAfterSec: number; backend: 'upstash-redis' | 'memory' }> {
+  if (!isDistributedRateLimitConfigured()) {
+    const syncRes = checkRateLimit(req, bucket, maxRequests, windowMs);
+    return { ...syncRes, backend: 'memory' };
+  }
+  const ip = getClientIp(req);
+  return checkDistributedRateLimit({
+    key: `${bucket}:${ip}`,
+    limit: maxRequests,
+    windowMs,
+  });
 }
 
 function parseHostHeader(value: string | null): string {
@@ -221,6 +243,56 @@ export function authorizeApiMutation(
   }
 
   return { authorized: false, status: 401, reason: 'Yetkisiz işlem: geçerli oturum veya API anahtarı gerekli.' };
+}
+
+export async function authorizeApiMutationAsync(
+  req: Request,
+  options?: { requireAdminTokenForBulk?: boolean; isBulkAction?: boolean }
+): Promise<{
+  authorized: boolean;
+  status: number;
+  reason?: string;
+  authMethod?: 'api-key' | 'supabase-jwt' | 'same-origin';
+  userId?: string;
+  email?: string;
+  role?: 'admin' | 'investor';
+}> {
+  const expectedSecret = (process.env.API_SECRET_KEY || process.env.ADMIN_API_TOKEN || '').trim();
+  const authHeader = (req.headers.get('authorization') || '').trim();
+  const bearerToken = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+  const apiKeyHeader = (req.headers.get('x-api-key') || '').trim();
+  const presentedToken = bearerToken || apiKeyHeader;
+
+  if (expectedSecret && presentedToken && constantTimeEqual(presentedToken, expectedSecret)) {
+    return { authorized: true, status: 200, authMethod: 'api-key', role: 'admin' };
+  }
+
+  if (bearerToken) {
+    const verified = await verifySupabaseAccessToken(bearerToken);
+    if (verified.valid) {
+      if (options?.isBulkAction && options?.requireAdminTokenForBulk && verified.role !== 'admin') {
+        return {
+          authorized: false,
+          status: 403,
+          reason: 'Toplu silme işlemi için yönetici yetkisi gerekli.',
+        };
+      }
+      return {
+        authorized: true,
+        status: 200,
+        authMethod: 'supabase-jwt',
+        userId: verified.userId,
+        email: verified.email,
+        role: verified.role,
+      };
+    }
+  }
+
+  const syncAuth = authorizeApiMutation(req, options);
+  return {
+    ...syncAuth,
+    authMethod: syncAuth.authorized ? 'same-origin' : undefined,
+  };
 }
 
 export function safeDecodeTickerParam(raw?: string | null): string {

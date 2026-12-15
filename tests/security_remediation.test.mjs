@@ -23,38 +23,28 @@ test('Security Remediation & Fail-Safe Defense Test Suite', async (t) => {
       assert.ok(!isFile.includes('process.env.NODE_TLS_REJECT_UNAUTHORIZED="0"'), 'isyatirim-service.ts must not disable TLS');
     });
 
-    await st.test('src/lib mirrors do not contain assignments to NODE_TLS_REJECT_UNAUTHORIZED', () => {
-      const srcBist = fs.readFileSync(path.join(process.cwd(), 'src/lib/bist-service.ts'), 'utf8');
-      const srcIs = fs.readFileSync(path.join(process.cwd(), 'src/lib/isyatirim-service.ts'), 'utf8');
-      assert.ok(!srcBist.includes("process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'"));
-      assert.ok(!srcIs.includes("process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'"));
-    });
-
-    await st.test('ALL lib/*.ts and src/lib/*.ts files prohibit NODE_TLS_REJECT_UNAUTHORIZED=0', () => {
-      for (const dir of ['lib', 'src/lib']) {
-        const files = fs.readdirSync(path.join(process.cwd(), dir)).filter((f) => f.endsWith('.ts'));
-        for (const f of files) {
-          const content = fs.readFileSync(path.join(process.cwd(), dir, f), 'utf8');
-          assert.equal(
-            /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]/.test(content),
-            false,
-            `${dir}/${f} must never set NODE_TLS_REJECT_UNAUTHORIZED = '0'`
-          );
-        }
+    await st.test('lib/ mirrors and single-source invariants prevent NODE_TLS_REJECT_UNAUTHORIZED=0', () => {
+      assert.equal(fs.existsSync(path.join(process.cwd(), 'src')), false, 'Duplicate src/ directory must not exist');
+      const files = fs.readdirSync(path.join(process.cwd(), 'lib')).filter((f) => f.endsWith('.ts'));
+      for (const f of files) {
+        const content = fs.readFileSync(path.join(process.cwd(), 'lib', f), 'utf8');
+        assert.equal(
+          /NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*['"]0['"]/.test(content),
+          false,
+          `lib/${f} must never set NODE_TLS_REJECT_UNAUTHORIZED = '0'`
+        );
       }
     });
 
-    await st.test('ALL lib/*.ts and src/lib/*.ts files prohibit rejectUnauthorized: false or isProduction toggle', () => {
-      for (const dir of ['lib', 'src/lib']) {
-        const files = fs.readdirSync(path.join(process.cwd(), dir)).filter((f) => f.endsWith('.ts'));
-        for (const f of files) {
-          const content = fs.readFileSync(path.join(process.cwd(), dir, f), 'utf8');
-          assert.equal(
-            /rejectUnauthorized\s*:\s*(?:false|isProduction)\b/.test(content),
-            false,
-            `${dir}/${f} must enforce rejectUnauthorized: true`
-          );
-        }
+    await st.test('ALL lib/*.ts files prohibit rejectUnauthorized: false or isProduction toggle', () => {
+      const files = fs.readdirSync(path.join(process.cwd(), 'lib')).filter((f) => f.endsWith('.ts'));
+      for (const f of files) {
+        const content = fs.readFileSync(path.join(process.cwd(), 'lib', f), 'utf8');
+        assert.equal(
+          /rejectUnauthorized\s*:\s*(?:false|isProduction)\b/.test(content),
+          false,
+          `lib/${f} must enforce rejectUnauthorized: true`
+        );
       }
     });
   });
@@ -169,10 +159,8 @@ test('Security Remediation & Fail-Safe Defense Test Suite', async (t) => {
       assert.ok(routeCode.includes('.eq('), 'app/api/reports/route.ts must use exact matching .eq()');
     });
 
-    await st.test('src/app/api/reports/route.ts uses .eq() instead of .ilike()', () => {
-      const routeCode = fs.readFileSync(path.join(process.cwd(), 'src/app/api/reports/route.ts'), 'utf8');
-      assert.ok(!routeCode.includes('.ilike('), 'src/app/api/reports/route.ts must not use .ilike()');
-      assert.ok(routeCode.includes('.eq('), 'src/app/api/reports/route.ts must use exact matching .eq()');
+    await st.test('duplicate src/ directory is absent under single-source architecture', () => {
+      assert.equal(fs.existsSync(path.join(process.cwd(), 'src')), false, 'Duplicate src/ must not exist');
     });
   });
 });
