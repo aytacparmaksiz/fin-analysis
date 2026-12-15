@@ -96,6 +96,8 @@ import { analyzeRelatedPartyAndCapitalAllocationRisk, calculateDuPont5Step, calc
 import { FinancialRatioEngine } from '@/lib/ratio-engine';
 import { synthesizeInvestmentThesis } from '@/lib/investment-thesis-synthesizer';
 import { calculatePiotroskiFScore } from '@/lib/piotroski';
+import { calculateStructuralIntegrity } from '@/lib/structural-integrity';
+import StructuralIntegrityCard from '@/app/components/structural-integrity-card';
 import {
   SECTOR_MEDIAN_BENCHMARKS,
   getCleanCompanyName,
@@ -452,7 +454,7 @@ export default function SimplyView({
   const [showSnowflakeChecklist, setShowSnowflakeChecklist] = useState(false);
   const [selectedSnowflakeFilter, setSelectedSnowflakeFilter] = useState<'all' | 'value' | 'future' | 'past' | 'health' | 'dividend'>('all');
   const [selectedSector, setSelectedSector] = useState<SectorType | 'AUTO'>('AUTO');
-  const [activeInfoPopover, setActiveInfoPopover] = useState<'zscore' | 'wacc' | 'refinitiv' | 'piotroski' | null>(null);
+  const [activeInfoPopover, setActiveInfoPopover] = useState<'zscore' | 'wacc' | 'refinitiv' | 'piotroski' | 'structural' | null>(null);
   const [showPiotroskiDetails, setShowPiotroskiDetails] = useState(false);
 
   const handleSelectReport = useCallback((id: string) => {
@@ -1501,6 +1503,10 @@ export default function SimplyView({
 
   const piotroski = useMemo(() => {
     return calculatePiotroskiFScore(chartData, currentSector);
+  }, [chartData, currentSector]);
+
+  const structuralIntegrity = useMemo(() => {
+    return calculateStructuralIntegrity(chartData, currentSector);
   }, [chartData, currentSector]);
 
   // Kar Tanesi SVG Koordinatları (280x280 viewBox, cx=140, cy=140, maxRadius=95)
@@ -6698,6 +6704,16 @@ export default function SimplyView({
                 )}
               </div>
             )}
+
+            {/* 4.6C Bilanço & Büyüme Bütünlüğü (5 Çapraz Kontrol) */}
+            <StructuralIntegrityCard
+              result={structuralIntegrity}
+              isInfoOpen={activeInfoPopover === 'structural'}
+              onToggleInfo={() =>
+                setActiveInfoPopover((prev) => (prev === 'structural' ? null : 'structural'))
+              }
+              onCloseInfo={() => setActiveInfoPopover(null)}
+            />
 
             {/* 4.7 Sermaye Tahsisi, İştirak Yapısı ve İlişkili Taraf Denetimi */}
             {(() => {
