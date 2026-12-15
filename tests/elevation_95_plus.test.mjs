@@ -87,10 +87,14 @@ test('Elevation 95+: Single Source, Modularity, Distributed Rate Limit, Auth/RBA
     resetDistributedRateLimitMemory();
     const prevUrl = process.env.UPSTASH_REDIS_REST_URL;
     const prevTok = process.env.UPSTASH_REDIS_REST_TOKEN;
+    const prevKvUrl = process.env.KV_REST_API_URL;
+    const prevKvTok = process.env.KV_REST_API_TOKEN;
 
     try {
       delete process.env.UPSTASH_REDIS_REST_URL;
       delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      delete process.env.KV_REST_API_URL;
+      delete process.env.KV_REST_API_TOKEN;
       const mem1 = await checkDistributedRateLimit({ key: 'unit-mem-test', limit: 2, windowMs: 60_000 });
       assert.equal(mem1.backend, 'memory');
       assert.equal(mem1.allowed, true);
@@ -128,11 +132,30 @@ test('Elevation 95+: Single Source, Modularity, Distributed Rate Limit, Auth/RBA
       assert.equal(redisBlocked.backend, 'upstash-redis');
       assert.equal(redisBlocked.allowed, false);
       assert.ok(redisBlocked.retryAfterSec >= 1);
+
+      // Vercel Upstash KV integration env names fallback
+      delete process.env.UPSTASH_REDIS_REST_URL;
+      delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      process.env.KV_REST_API_URL = 'https://kv-fallback.upstash.io';
+      process.env.KV_REST_API_TOKEN = 'kv-token-123';
+      calls = 0;
+      const kvFallbackOk = await checkDistributedRateLimit({
+        key: 'unit-kv-fallback-test',
+        limit: 2,
+        windowMs: 60_000,
+        fetchImpl: mockFetch,
+      });
+      assert.equal(kvFallbackOk.backend, 'upstash-redis');
+      assert.equal(kvFallbackOk.allowed, true);
     } finally {
       if (prevUrl !== undefined) process.env.UPSTASH_REDIS_REST_URL = prevUrl;
       else delete process.env.UPSTASH_REDIS_REST_URL;
       if (prevTok !== undefined) process.env.UPSTASH_REDIS_REST_TOKEN = prevTok;
       else delete process.env.UPSTASH_REDIS_REST_TOKEN;
+      if (prevKvUrl !== undefined) process.env.KV_REST_API_URL = prevKvUrl;
+      else delete process.env.KV_REST_API_URL;
+      if (prevKvTok !== undefined) process.env.KV_REST_API_TOKEN = prevKvTok;
+      else delete process.env.KV_REST_API_TOKEN;
     }
   });
 

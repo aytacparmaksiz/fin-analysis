@@ -19,9 +19,16 @@ export function resetDistributedRateLimitMemory(): void {
   memoryBuckets.clear();
 }
 
+function resolveUpstashRestConfig(): { url: string; token: string } {
+  const url = (process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '').trim();
+  return { url, token };
+}
+
 export function isDistributedRateLimitConfigured(): boolean {
-  const url = (process.env.UPSTASH_REDIS_REST_URL || '').trim();
-  const token = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  const { url, token } = resolveUpstashRestConfig();
   return Boolean(url && token && !url.includes('your-upstash'));
 }
 
@@ -63,8 +70,7 @@ export async function checkDistributedRateLimit(
 ): Promise<DistributedRateLimitResult> {
   const limit = Math.max(1, Math.floor(input.limit));
   const windowMs = Math.max(1000, Math.floor(input.windowMs ?? 60_000));
-  const restUrl = (process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
-  const restToken = (process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
+  const { url: restUrl, token: restToken } = resolveUpstashRestConfig();
 
   if (!restUrl || !restToken || restUrl.includes('your-upstash')) {
     return checkMemoryRateLimit(input.key, limit, windowMs);
