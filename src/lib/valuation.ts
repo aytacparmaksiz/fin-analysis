@@ -230,6 +230,7 @@ export interface ValuationMetrics {
   bear_price: number;
   bull_price: number;
   margin_of_safety: number;
+  graham_margin_of_safety?: number;
   margin_of_safety_status?: 'SAFE' | 'BORDERLINE' | 'UNSAFE';
   is_insolvent?: boolean;
   boundary_warning?: string;

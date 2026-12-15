@@ -25,6 +25,7 @@ import {
   authorizeApiMutation,
   checkRateLimit,
   sanitizePromptInput,
+  readBoundedJsonBody,
 } from '@/lib/security';
 
 export const runtime = 'nodejs';
@@ -498,7 +499,11 @@ export async function POST(req: Request) {
     let filesPresentation: File[] = [];
 
     if (contentType.includes('application/json')) {
-      const json = await req.json();
+      const parsedJson = await readBoundedJsonBody(req, 5 * 1024 * 1024);
+      if (!parsedJson.ok) {
+        return NextResponse.json({ error: parsedJson.error }, { status: parsedJson.status });
+      }
+      const json = parsedJson.data || {};
       ticker = normalizeTicker(json.ticker);
       price = json.price || '';
       category = (json.category || '').toLowerCase() as DocumentCategory;

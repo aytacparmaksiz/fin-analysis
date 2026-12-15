@@ -22,6 +22,7 @@ import {
   authorizeApiMutation,
   checkRateLimit,
   sanitizePromptInput,
+  readBoundedJsonBody,
 } from '@/lib/security';
 
 export const runtime = 'nodejs';
@@ -47,7 +48,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const body = await req.json();
+    const parsedBody = await readBoundedJsonBody(req, 5 * 1024 * 1024);
+    if (!parsedBody.ok) {
+      return NextResponse.json({ error: parsedBody.error }, { status: parsedBody.status });
+    }
+    const body = parsedBody.data || {};
     const { ticker, price, consensus, peerMultiples, extractedData, previousReport, sectorOverride } = body;
 
     const resolvedTicker = normalizeTicker(ticker || extractedData?.ticker);

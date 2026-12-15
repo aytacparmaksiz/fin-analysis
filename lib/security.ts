@@ -182,7 +182,11 @@ export function authorizeApiMutation(
   try {
     urlHost = new URL(req.url).host.toLowerCase();
   } catch {}
-  const reqHost = (req.headers.get('x-forwarded-host') || req.headers.get('host') || urlHost).split(',')[0].trim().toLowerCase();
+  const trustForwardedHost = process.env.VERCEL === '1' || process.env.TRUST_FORWARDED_HOST === 'true';
+  const rawHostHeader = trustForwardedHost
+    ? (req.headers.get('x-forwarded-host') || req.headers.get('host') || urlHost)
+    : (req.headers.get('host') || urlHost);
+  const reqHost = rawHostHeader.split(',')[0].trim().toLowerCase();
   const appUrlHost = parseHostHeader((process.env.NEXT_PUBLIC_APP_URL || '').trim());
 
   const originHeader = req.headers.get('origin');
@@ -219,13 +223,25 @@ export function authorizeApiMutation(
   return { authorized: false, status: 401, reason: 'Yetkisiz işlem: geçerli oturum veya API anahtarı gerekli.' };
 }
 
+export function safeDecodeTickerParam(raw?: string | null): string {
+  if (!raw) return '';
+  let decoded = raw;
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    decoded = raw;
+  }
+  return normalizeTicker(decoded);
+}
+
 export async function readBoundedJsonBody<T = any>(
   req: Request,
   maxBytes = 1_048_576
 ): Promise<{ ok: true; data: T } | { ok: false; status: number; error: string }> {
+  const maxMbLabel = Number((maxBytes / 1_048_576).toFixed(1));
   const declaredLen = Number(req.headers.get('content-length') || '0');
   if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
-    return { ok: false, status: 413, error: 'İstek gövdesi izin verilen maksimum boyutu aşıyor (maks. 1 MB).' };
+    return { ok: false, status: 413, error: `İstek gövdesi izin verilen maksimum boyutu aşıyor (maks. ${maxMbLabel} MB).` };
   }
 
   let rawText = '';
@@ -236,7 +252,7 @@ export async function readBoundedJsonBody<T = any>(
   }
 
   if (new TextEncoder().encode(rawText).length > maxBytes) {
-    return { ok: false, status: 413, error: 'İstek gövdesi izin verilen maksimum boyutu aşıyor (maks. 1 MB).' };
+    return { ok: false, status: 413, error: `İstek gövdesi izin verilen maksimum boyutu aşıyor (maks. ${maxMbLabel} MB).` };
   }
 
   try {

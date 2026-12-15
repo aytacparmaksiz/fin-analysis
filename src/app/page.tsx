@@ -1246,7 +1246,7 @@ function computeTtmChartData(quarterlyData: any[], _rawData?: any[]): any[] {
   });
 }
 
-function exportTableToCsv(filename: string, headers: string[], rows: (string | number | null | undefined)[][]): void {
+function exportTableToCsv(filename: string, headers: string[], rows: (string | number | null | undefined)[][], onError?: (msg: string) => void): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   try {
     const safeFilename = (filename || 'Rapor').replace(/[/\\?%*:|"<>]/g, '_').trim();
@@ -1273,7 +1273,7 @@ function exportTableToCsv(filename: string, headers: string[], rows: (string | n
     URL.revokeObjectURL(url);
   } catch (e) {
     console.error('CSV dışa aktarım hatası:', e);
-    alert('CSV dışa aktarımında hata oluştu.');
+    onError?.('CSV dışa aktarımında hata oluştu.');
   }
 }
 
@@ -1565,6 +1565,14 @@ export default function ValuationTerminal({
   const presentationInputRef = useRef<HTMLInputElement>(null);
   const appendFinancialInputRef = useRef<HTMLInputElement>(null);
   const backupFileInputRef = useRef<HTMLInputElement>(null);
+  const [uiToast, setUiToast] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showUiToast = useCallback((message: string, type: 'success' | 'error' | 'info' = 'info') => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setUiToast({ message, type });
+    toastTimerRef.current = setTimeout(() => setUiToast(null), 4200);
+  }, []);
+  const [pendingDeleteReport, setPendingDeleteReport] = useState<{ id: string; ticker: string; period?: string } | null>(null);
   const [pipelineStep, setPipelineStep] = useState<1 | 2 | 3 | null>(null);
   const [pipelineProgress, setPipelineProgress] = useState<number>(0);
   const files = useMemo(() => [...financialFiles, ...activityFiles, ...presentationFiles], [financialFiles, activityFiles, presentationFiles]);
@@ -2709,62 +2717,69 @@ export default function ValuationTerminal({
     return [...reports].sort((a, b) => reportTimestamp(b) - reportTimestamp(a));
   };
 
-  const deleteReport = async (id: string, e?: React.MouseEvent) => {
+  const deleteReport = (id: string, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
     const reportToDelete = savedReports.find(r => r.id === id);
     const tickerName = reportToDelete?.ticker || 'bu';
     const periodName = reportToDelete?.period ? ` (${reportToDelete.period})` : '';
-    if (confirm(`${tickerName}${periodName} hissesine ait değerleme raporunu silmek istediğinize emin misiniz?`)) {
-      // 1. O rapordan yalnızca bu ID'ye ait kaydı yerel hafızadan temizle (aynı hissenin diğer dönem raporları KORUNUR)
-      const updated = savedReports.filter(r => r.id !== id);
-      setSavedReports(updated);
-      saveReportsCache(updated);
-      try {
-        localStorage.setItem('fin_valuation_reports', JSON.stringify(updated));
-      } catch (err) {}
+    setPendingDeleteReport({ id, ticker: tickerName, period: periodName });
+  };
 
-      // 2. Buluttan (Supabase) id bazında kesin eşitlikle sil
-      try {
-        await fetch(`/api/reports?id=${encodeURIComponent(id)}&ticker=${encodeURIComponent(tickerName)}`, {
-          method: 'DELETE',
-          headers: { 'X-Requested-With': 'fin-analiz-client' },
-        });
-      } catch (err) {
-        console.warn('Buluttan silme başarısız:', err);
-      }
+  const confirmDeleteReport = async () => {
+    if (!pendingDeleteReport) return;
+    const { id, ticker: tickerName } = pendingDeleteReport;
+    setPendingDeleteReport(null);
 
-      // 3. Ekran ve URL senkronizasyonu:
-      if (activeReport?.id === id || activeReportId === id) {
-        setSelectedSector('AUTO');
-        setExtractedData(null);
-        const remainingOfTicker = updated.filter(r => r.ticker?.toUpperCase() === tickerName.toUpperCase());
-        if (remainingOfTicker.length > 0) {
-          // Aynı hisseye ait başka bir çeyrek varsa onu aç
-          setActiveReportId(remainingOfTicker[0].id);
-          setTicker(remainingOfTicker[0].ticker);
-          setStep('report');
-          if (typeof window !== 'undefined') {
-            window.history.replaceState(null, '', `/analysis/${remainingOfTicker[0].ticker.toUpperCase()}`);
-          }
-        } else if (updated.length > 0) {
-          // Başka hisse raporu varsa ilkine geç
-          setActiveReportId(updated[0].id);
-          setTicker(updated[0].ticker);
-          setStep('report');
-          if (typeof window !== 'undefined') {
-            window.history.replaceState(null, '', `/analysis/${updated[0].ticker.toUpperCase()}`);
-          }
-        } else {
-          // Hiç rapor kalmadıysa ana sayfaya dön
-          setActiveReportId(null);
-          setTicker('');
-          setStep('input');
-          if (typeof window !== 'undefined') {
-            window.history.replaceState(null, '', '/');
-          }
+    // 1. O rapordan yalnızca bu ID'ye ait kaydı yerel hafızadan temizle (aynı hissenin diğer dönem raporları KORUNUR)
+    const updated = savedReports.filter(r => r.id !== id);
+    setSavedReports(updated);
+    saveReportsCache(updated);
+    try {
+      localStorage.setItem('fin_valuation_reports', JSON.stringify(updated));
+    } catch (err) {}
+
+    // 2. Buluttan (Supabase) id bazında kesin eşitlikle sil
+    try {
+      await fetch(`/api/reports?id=${encodeURIComponent(id)}&ticker=${encodeURIComponent(tickerName)}`, {
+        method: 'DELETE',
+        headers: { 'X-Requested-With': 'fin-analiz-client' },
+      });
+    } catch (err) {
+      console.warn('Buluttan silme başarısız:', err);
+    }
+
+    // 3. Ekran ve URL senkronizasyonu:
+    if (activeReport?.id === id || activeReportId === id) {
+      setSelectedSector('AUTO');
+      setExtractedData(null);
+      const remainingOfTicker = updated.filter(r => r.ticker?.toUpperCase() === tickerName.toUpperCase());
+      if (remainingOfTicker.length > 0) {
+        // Aynı hisseye ait başka bir çeyrek varsa onu aç
+        setActiveReportId(remainingOfTicker[0].id);
+        setTicker(remainingOfTicker[0].ticker);
+        setStep('report');
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', `/analysis/${remainingOfTicker[0].ticker.toUpperCase()}`);
+        }
+      } else if (updated.length > 0) {
+        // Başka hisse raporu varsa ilkine geç
+        setActiveReportId(updated[0].id);
+        setTicker(updated[0].ticker);
+        setStep('report');
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', `/analysis/${updated[0].ticker.toUpperCase()}`);
+        }
+      } else {
+        // Hiç rapor kalmadıysa ana sayfaya dön
+        setActiveReportId(null);
+        setTicker('');
+        setStep('input');
+        if (typeof window !== 'undefined') {
+          window.history.replaceState(null, '', '/');
         }
       }
     }
+    showUiToast(`${tickerName} raporu silindi.`, 'info');
   };
 
   // Doğrudan URL veya Harici Çağrı ile Hisse Yükleme (/analysis/VESBE)
@@ -2839,9 +2854,9 @@ export default function ValuationTerminal({
       setCopiedNotebookLM(true);
       setTimeout(() => setCopiedNotebookLM(false), 2500);
     } catch (err) {
-      prompt('Bütüncül Rapor Markdown Metni:', fullMd);
+      showUiToast('Pano erişimi reddedildi. Lütfen tarayıcı izinlerini kontrol edin.', 'error');
     }
-  }, [activeReport]);
+  }, [activeReport, showUiToast]);
 
   useEffect(() => {
     setMounted(true);
@@ -3337,7 +3352,7 @@ export default function ValuationTerminal({
       a.click();
       URL.revokeObjectURL(url);
     } catch (e) {
-      alert('Yedek dışa aktarılamadı.');
+      showUiToast('Yedek dışa aktarılamadı.', 'error');
     }
   };
 
@@ -3371,16 +3386,16 @@ export default function ValuationTerminal({
             localStorage.setItem('fair_value_favorites', JSON.stringify(mergedFav));
           }
 
-          alert(`${newEntries.length} adet analiz edilmiş şirket ve portföy listeniz başarıyla yüklendi!`);
+          showUiToast(`${newEntries.length} adet analiz edilmiş şirket ve portföy listeniz başarıyla yüklendi!`, 'success');
           if (merged.length > 0) {
             setActiveReportId(merged[0].id);
             setStep('report');
           }
         } else {
-          alert('Geçersiz dosya formatı. Rapor listesi JSON formatında olmalıdır.');
+          showUiToast('Geçersiz dosya formatı. Rapor listesi JSON formatında olmalıdır.', 'error');
         }
       } catch (err) {
-        alert('Dosya okunurken bir hata oluştu.');
+        showUiToast('Dosya okunurken bir hata oluştu.', 'error');
       }
     };
     reader.readAsText(file);
@@ -4357,7 +4372,7 @@ export default function ValuationTerminal({
         setCopiedReport(true);
         setTimeout(() => setCopiedReport(false), 2500);
       } catch (err) {
-        alert('Kopyalama başarısız oldu.');
+        showUiToast('Kopyalama başarısız oldu.', 'error');
       }
     }
   };
@@ -5316,9 +5331,11 @@ export default function ValuationTerminal({
     const optDecision = dynamicValuationResult.optimization?.finalDecision;
     if (valuationInfo.is_value_trap || optDecision === 'ALMA' || valuationInfo.discount_pct <= 0) {
       valuationInfo.margin_of_safety = 0;
+      valuationInfo.graham_margin_of_safety = 0;
       valuationInfo.margin_of_safety_status = 'UNSAFE';
     } else {
       valuationInfo.margin_of_safety = valuationInfo.discount_pct;
+      valuationInfo.graham_margin_of_safety = Number((((valuationInfo.fair_value - valuationInfo.current_price) / valuationInfo.fair_value) * 100).toFixed(1));
       valuationInfo.margin_of_safety_status = valuationInfo.discount_pct >= 25.0 ? 'SAFE' : (valuationInfo.discount_pct >= 15.0 ? 'BORDERLINE' : 'UNSAFE');
     }
   }
@@ -13199,6 +13216,64 @@ export default function ValuationTerminal({
           <span className="text-[10px]">Sektörler</span>
         </button>
       </nav>
+
+      {/* Non-Blocking Rapor Silme Onay Modalı */}
+      {pendingDeleteReport && (
+        <div
+          className="fixed inset-0 z-[120] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPendingDeleteReport(null)}
+        >
+          <div
+            className="max-w-md w-full bg-[#151821] border border-[#2a3140] rounded-2xl p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-base sm:text-lg font-bold text-white">Raporu Silmeyi Onayla</h3>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              <span className="font-mono font-semibold text-white">{pendingDeleteReport.ticker}{pendingDeleteReport.period}</span> hissesine ait değerleme raporunu silmek istediğinize emin misiniz?
+            </p>
+            <div className="flex items-center justify-end gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => setPendingDeleteReport(null)}
+                className="px-4 py-2 rounded-xl bg-[#1d222e] hover:bg-[#252c3b] border border-[#2e3545] text-slate-300 text-sm font-medium transition-colors cursor-pointer"
+              >
+                İptal
+              </button>
+              <button
+                type="button"
+                onClick={confirmDeleteReport}
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-semibold transition-colors cursor-pointer"
+              >
+                Raporu Sil
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Non-Blocking Toast Bildirimi */}
+      {uiToast && (
+        <div
+          role="status"
+          className={`fixed bottom-20 md:bottom-6 right-4 z-[130] max-w-sm px-4 py-3 rounded-xl border shadow-2xl flex items-center gap-3 text-sm font-medium transition-all ${
+            uiToast.type === 'success'
+              ? 'bg-emerald-950/95 border-emerald-500/40 text-emerald-200'
+              : uiToast.type === 'error'
+              ? 'bg-rose-950/95 border-rose-500/40 text-rose-200'
+              : 'bg-[#151821]/95 border-[#2e3545] text-slate-200'
+          }`}
+        >
+          <span className="flex-1">{uiToast.message}</span>
+          <button
+            type="button"
+            onClick={() => setUiToast(null)}
+            className="text-xs opacity-70 hover:opacity-100 cursor-pointer"
+            aria-label="Bildirimi kapat"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
     </div>
   );

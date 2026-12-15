@@ -6265,12 +6265,17 @@ export default function SimplyView({
                         {pvFv !== null ? `₺${pvFv.toFixed(2)}` : '—'}
                       </div>
                       <div className="text-xs font-mono text-slate-400">
-                        PV Emniyet Marjı:{' '}
+                        <span
+                          className="underline decoration-dotted decoration-slate-500 cursor-help"
+                          title="Graham Emniyet Marjı: (PV - Fiyat) / PV formülüyle içsel değer iskontosunu; parantez içindeki oran ise bugünkü fiyata göre PV getiri potansiyelini ((PV - Fiyat) / Fiyat) gösterir."
+                        >
+                          PV Emniyet Marjı
+                        </span>:{' '}
                         <span className={pvMargin !== null ? (pvMargin >= 0 ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold') : 'text-slate-400'}>
                           {pvMargin !== null ? `${pvMargin >= 0 ? '+' : ''}%${pvMargin.toFixed(1)}` : '—'}
                         </span>
                         {pvUpside !== null && (
-                          <span className="text-slate-500"> ({pvUpside >= 0 ? '+' : ''}%{pvUpside.toFixed(1)} PV getiri)</span>
+                          <span className="text-slate-500"> ({pvUpside >= 0 ? '+' : ''}%{pvUpside.toFixed(1)} PV getiri pot.)</span>
                         )}
                       </div>
                     </div>
