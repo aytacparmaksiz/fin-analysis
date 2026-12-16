@@ -267,8 +267,10 @@ export function scaleExtractedValuationBySplit(
     const valCopy: Record<string, any> = { ...cloned.valuation };
     const priceFields = [
       'fair_value',
+      'target_price_12m',
       'fair_value_12m',
       'pv_fair_value',
+      'current_price',
       'bear_price',
       'bull_price',
       'composite_fair_value',
@@ -283,7 +285,52 @@ export function scaleExtractedValuationBySplit(
         valCopy[field] = scaled;
       }
     }
+
+    if (valCopy.dcf_summary && typeof valCopy.dcf_summary === 'object') {
+      const dcfCopy: Record<string, any> = { ...valCopy.dcf_summary };
+      for (const df of ['fair_value', 'pv_fair_value', 'target_price_12m', 'per_share_value']) {
+        const s = scalePrice(dcfCopy[df]);
+        if (s !== undefined) dcfCopy[df] = s;
+      }
+      valCopy.dcf_summary = dcfCopy;
+    }
+
+    if (Array.isArray(valCopy.fair_value_trend)) {
+      valCopy.fair_value_trend = valCopy.fair_value_trend.map((pt: any) => {
+        if (!pt || typeof pt !== 'object') return pt;
+        const ptCopy: Record<string, any> = { ...pt };
+        for (const tf of ['fair_value', 'price', 'target_price']) {
+          const s = scalePrice(ptCopy[tf]);
+          if (s !== undefined) ptCopy[tf] = s;
+        }
+        return ptCopy;
+      });
+    }
+
+    if (valCopy.sensitivity_matrix && typeof valCopy.sensitivity_matrix === 'object') {
+      const matCopy: Record<string, any> = { ...valCopy.sensitivity_matrix };
+      if (Array.isArray(matCopy.rows)) {
+        matCopy.rows = matCopy.rows.map((r: any) => {
+          if (!r || typeof r !== 'object') return r;
+          return Array.isArray(r.values)
+            ? { ...r, values: r.values.map((v: any) => scalePrice(v) ?? v) }
+            : r;
+        });
+      }
+      if (Array.isArray(matCopy.matrix)) {
+        matCopy.matrix = matCopy.matrix.map((row: any) =>
+          Array.isArray(row) ? row.map((v: any) => scalePrice(v) ?? v) : row
+        );
+      }
+      valCopy.sensitivity_matrix = matCopy;
+    }
+
     cloned.valuation = valCopy;
+  }
+
+  const scaledTopPrice = scalePrice(cloned.current_price);
+  if (scaledTopPrice !== undefined) {
+    cloned.current_price = scaledTopPrice;
   }
 
   const rawShareCount = Number(String(cloned.share_count ?? cloned.shares_outstanding ?? '').replace(/[^0-9.]/g, ''));

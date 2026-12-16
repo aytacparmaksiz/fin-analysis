@@ -1,4 +1,5 @@
-﻿import { 
+﻿import { calculateStructuralIntegrity } from './structural-integrity.ts';
+import { 
   SECTOR_SCORING_CONFIG, 
   getSectorScoringConfig,
   getSectorDefinition,
@@ -5648,8 +5649,23 @@ export function optimizeFinalDecision({
     }
   }
 
+  let hasStructuralGreyZone = false;
+  if (finalDecision === 'AL' && Array.isArray(financialHistory) && financialHistory.length >= 2) {
+    const structural = calculateStructuralIntegrity(financialHistory, sector);
+    if (structural.applicable && structural.overallRating === 'KIRILGAN') {
+      hasStructuralGreyZone = true;
+      conditionalWarnings.push(
+        'Yapısal Bilanço Bütünlüğü (4.6C): KIRILGAN — büyüme, borçlanma veya yatırım dengesinde çoklu uyarı mevcut.'
+      );
+    }
+  }
+
   // Sınır Koşulları ve Gri Alan Entegrasyonu
-  const isGreyZone = scoreResult?.isGreyZone || marginOfSafetyStatus === 'BORDERLINE' || (finalDecision === 'NÖTR' && discount >= 20);
+  const isGreyZone =
+    scoreResult?.isGreyZone ||
+    marginOfSafetyStatus === 'BORDERLINE' ||
+    (finalDecision === 'NÖTR' && discount >= 20) ||
+    hasStructuralGreyZone;
   if (isGreyZone && conditionalWarnings.length === 0) {
     conditionalWarnings.push(
       `KOŞULLU ANALİZ: Hisse değerleme iskontosuna sahip olsa da (%${discount}), sınır risk koşulları nedeniyle temkinli 'NÖTR' bölgededir. Yeni çeyrek nakit akışı teyidi beklenmelidir.`

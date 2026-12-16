@@ -169,9 +169,9 @@ export async function runForensicAudit() {
     }
 
     // Invariant 7: Scenario Monotonicity Violation
-    const bear = val.bear_case_price;
+    const bear = val.bear_price ?? val.bear_case_price;
     const base = val.fair_value;
-    const bull = val.bull_case_price;
+    const bull = val.bull_price ?? val.bull_case_price;
     if (bear != null && base != null && bull != null) {
       if (bear > base || base > bull) {
         flags.push({

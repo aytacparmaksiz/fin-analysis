@@ -5,7 +5,12 @@ import { fetchLiveBistPrice } from '@/lib/bist-service';
 import { getSupabaseForAuthorizedWrite, isSupabaseConfigured } from '@/lib/supabase';
 import { checkRateLimitAsync, constantTimeEqual, isValidTicker, normalizeTicker } from '@/lib/security';
 import { computeSplitAdjustmentForReport, scaleExtractedValuationBySplit } from '@/lib/stock-split';
-import { parseFinancialNumber } from '@/lib/valuation';
+import {
+  parseFinancialNumber,
+  computeSectorValuationAndDrivers,
+  syncReportTextWithValuation,
+} from '@/lib/valuation';
+import { detectSector, type SectorType } from '@/lib/sectors';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -96,9 +101,9 @@ async function runMarketSync(req: Request) {
       try {
         const { data: rows, error: selErr } = await supabase
           .from('valuation_reports')
-          .select('id, ticker, price, fair_value, created_at, updated_at, extracted_data')
+          .select('id, ticker, sector, price, fair_value, decision, score, report, created_at, updated_at, extracted_data')
           .order('updated_at', { ascending: true, nullsFirst: true })
-          .limit(20);
+          .limit(40);
 
         if (selErr) {
           errors.push(`Supabase rapor sorgusu hatası: ${selErr.message}`);
@@ -110,7 +115,7 @@ async function runMarketSync(req: Request) {
             if (!sym || !isValidTicker(sym) || seenTickers.has(sym)) continue;
             seenTickers.add(sym);
             targetRows.push(row);
-            if (targetRows.length >= 5) break;
+            if (targetRows.length >= 15) break;
           }
 
           reportsChecked = targetRows.length;
@@ -148,7 +153,7 @@ async function runMarketSync(req: Request) {
                   ? scaleExtractedValuationBySplit(prevExtracted, splitAdj.splitFactor, latestSplitTs)
                   : prevExtracted;
 
-                const nextExtracted = {
+                let nextExtracted: Record<string, any> = {
                   ...scaledExtracted,
                   current_price: live.price,
                   saved_at: nowIso,
@@ -160,6 +165,51 @@ async function runMarketSync(req: Request) {
                 };
                 if (splitAdj.isSplitAdjusted && splitAdj.adjustedFairValue > 0) {
                   updatePayload.fair_value = `${splitAdj.adjustedFairValue.toFixed(2)} TL`;
+                }
+
+                if (Array.isArray(nextExtracted?.financial_history) && nextExtracted.financial_history.length > 0) {
+                  try {
+                    const rowSector: SectorType =
+                      (row.sector as SectorType) ||
+                      (nextExtracted.sector as SectorType) ||
+                      detectSector(sym, nextExtracted.company_name) ||
+                      'INDUSTRIAL';
+                    const recomputed = computeSectorValuationAndDrivers(nextExtracted, nextPriceStr, rowSector);
+                    if (recomputed?.valuation && recomputed.valuation.fair_value > 0) {
+                      nextExtracted = {
+                        ...nextExtracted,
+                        valuation: {
+                          ...(nextExtracted.valuation || {}),
+                          ...recomputed.valuation,
+                          final_decision: recomputed.optimization?.finalDecision || recomputed.valuation.final_decision,
+                          decision: recomputed.optimization?.finalDecision || recomputed.valuation.decision,
+                        },
+                        drivers: recomputed.drivers || nextExtracted.drivers,
+                        scoreResult: recomputed.scoreResult || nextExtracted.scoreResult,
+                        optimization: recomputed.optimization || nextExtracted.optimization,
+                      };
+                      updatePayload.extracted_data = nextExtracted;
+                      updatePayload.fair_value = `${recomputed.valuation.fair_value.toFixed(2)} TL`;
+                      if (recomputed.optimization?.finalDecision) {
+                        updatePayload.decision = recomputed.optimization.finalDecision;
+                      }
+                      if (recomputed.scoreResult?.totalScore != null) {
+                        updatePayload.score = `${recomputed.scoreResult.totalScore}/100`;
+                      }
+                      if (typeof row.report === 'string' && row.report.trim().length > 0) {
+                        updatePayload.report = syncReportTextWithValuation(
+                          row.report,
+                          recomputed.valuation,
+                          recomputed.scoreResult,
+                          recomputed.drivers,
+                          live.price,
+                          nextExtracted
+                        );
+                      }
+                    }
+                  } catch {
+                    // Yeniden hesaplama başarısız olursa mevcut fiyat/bölünme güncellemesi korunur
+                  }
                 }
 
                 const { error: updErr } = await supabase
