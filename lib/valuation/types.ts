@@ -146,6 +146,7 @@ export interface ValuationMetrics {
   formula_display: string;
   gordon_formula_text?: string;
   is_value_trap?: boolean;
+  alma_paper_upside_warning?: string;
   value_trap_severity?: 'NONE' | 'MODERATE' | 'HIGH' | 'CRITICAL';
   value_trap_reasons?: string[];
   capital_allocation_risk?: CapitalAllocationAuditResult;

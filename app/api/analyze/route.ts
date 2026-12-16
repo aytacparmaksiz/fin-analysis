@@ -9,7 +9,8 @@ import {
   computeSectorValuationAndDrivers, 
   syncReportTextWithValuation,
   generateAlgorithmicReportFallback,
-  getDynamicRiskTitle
+  getDynamicRiskTitle,
+  parsePeriodSortKey
 } from '@/lib/valuation';
 import { fetchLiveBistPrice } from '@/lib/bist-service';
 import { fetchIsYatirimCompanyDetails, synthesizeDividendsFromFinancialHistory } from '@/lib/isyatirim-service';
@@ -166,7 +167,7 @@ MUHAFAZAKAR EMNİYET MARJI VE KARAR KORUMASI:
 2. DEĞER TUZAĞI (VALUE TRAP) KORUMASI:
    - Şirketin adil değer iskontosu kağıt üzerinde yüksek (%20+) görünse bile; eğer sanayi şirketinde operasyonel marjlar daralıyor, ROIC < WACC (negatif EVA spread, sermaye erozyonu) veya Net Borç / FAVÖK > 4.0x ise bu durum bir "Değer Tuzağı"dır.
    - HOLDİNG ve BANKACILIK sektörlerinde konsolide sanayi ROIC metriği yerine NAD İskontosu, temettü akışı ve solo borçluluk esastır; bu sektörlerde endüstriyel ROIC < WACC gerekçesiyle değer tuzağı uygulanamaz.
-   - Değer tuzağı veya risk filtresine takılan ancak borca batık olmayan (pozitif özkaynaklı) ve yüksek iskontolu (%20+) şirketlerde 'ALMA' kararı vermek adil değer ile mantıksal tezat oluşturur (+%77 potansiyel varken ALMA uyarısı). Bu şirketlerde karar en muhafazakar haliyle 'NÖTR' (Koşullu İzleme) olarak dengelenmelidir.
+   - Değer tuzağı veya ağır risk filtresine takılan şirketlerde algoritmik karar motorunun ürettiği nihai karar geçerlidir ve rapor metni bu kararla %100 uyumlu olmalıdır (örneğin ALMA kararı verilen şirkete metin içinde NÖTR veya AL yazılmaz).
 3. KOŞULLU ANALİZ / GRİ ALAN:
    - Şirket puanı 55-70 arasındaysa veya değerleme ucuz olmasına rağmen nakit/borç profili sınır seviyedeyse, raporda '### İhtiyatlı İzleme Notu (Koşullu Analiz)' başlığı aç ve yatırımcının hangi teyitleri beklemesi gerektiğini listele.
 4. TMS 29 ENFLASYON HOMOJENİZASYONU:
@@ -330,7 +331,7 @@ RAPOR FORMATI KESİNLİKLE ŞU BAŞLIKLARLA VE YAPIDA OLMALIDIR:
     }
 
     const rawHistory = Array.isArray(extractedData?.financial_history) ? extractedData.financial_history : [];
-    const sortedHist = [...rawHistory].sort((a: any, b: any) => (a?.period || '').localeCompare(b?.period || ''));
+    const sortedHist = [...rawHistory].sort((a: any, b: any) => parsePeriodSortKey(a?.period) - parsePeriodSortKey(b?.period));
     const latestItem = sortedHist.length > 0 ? sortedHist[sortedHist.length - 1] : null;
 
     const shareCountNum = Number(extractedData?.shares_outstanding ?? extractedData?.share_count) || 0; // Pay adedi yoksa uydurma değer kullanılmaz
@@ -344,21 +345,32 @@ RAPOR FORMATI KESİNLİKLE ŞU BAŞLIKLARLA VE YAPIDA OLMALIDIR:
       currency: extractedData?.currency || 'TRY'
     });
 
-    const nominalWaccVal = unifiedMetrics?.margins?.wacc ?? latestItem?.nominal_wacc ?? latestItem?.wacc ?? 29.6;
-    const realWaccVal = (latestItem?.is_tms29 && unifiedMetrics?.margins?.wacc == null)
-      ? Number((((1 + nominalWaccVal / 100) / (1 + (latestItem?.expected_inflation || 18) / 100) - 1) * 100).toFixed(1))
+    const nominalWaccVal = unifiedMetrics?.margins?.wacc ?? latestItem?.nominal_wacc ?? latestItem?.wacc ?? null;
+    const realWaccVal = (latestItem?.is_tms29 && unifiedMetrics?.margins?.wacc == null && nominalWaccVal !== null)
+      ? Number((((1 + nominalWaccVal / 100) / (1 + (latestItem?.expected_inflation ?? 18) / 100) - 1) * 100).toFixed(1))
       : (unifiedMetrics?.margins?.wacc ?? nominalWaccVal);
-    const expectedInfVal = latestItem?.expected_inflation ?? 18.0;
-    const roicVal = unifiedMetrics?.margins?.roic ?? latestItem?.roic ?? 15.64;
+    const expectedInfVal = latestItem?.expected_inflation ?? null;
+    const roicVal = unifiedMetrics?.margins?.roic ?? latestItem?.roic ?? null;
     const evaSpreadVal = unifiedMetrics?.margins?.evaSpread != null
       ? String(unifiedMetrics.margins.evaSpread)
-      : (roicVal - realWaccVal).toFixed(1);
+      : (roicVal !== null && realWaccVal !== null ? (roicVal - realWaccVal).toFixed(1) : null);
 
     const grossOcfVal = unifiedMetrics?.ttm?.operatingCashFlow ?? latestItem?.gross_operating_cash_flow;
     const netOcfVal = unifiedMetrics?.ttm?.operatingCashFlow ?? latestItem?.net_operating_cash_flow ?? latestItem?.operating_cash_flow;
     const tangibleCapexVal = unifiedMetrics?.ttm?.capex ?? latestItem?.tangible_capex ?? latestItem?.capex;
     const totalCapexVal = latestItem?.total_investing_outflow;
     const netIncomeVal = unifiedMetrics?.ttm?.netIncome ?? latestItem?.net_income;
+    const computedFcfVal =
+      latestItem?.free_cash_flow ??
+      (netOcfVal != null ? netOcfVal - Math.abs(tangibleCapexVal || 0) : null);
+    const fcfPolarityLabel =
+      computedFcfVal == null
+        ? 'Veri Yok'
+        : computedFcfVal > 0
+          ? 'Pozitif'
+          : computedFcfVal < 0
+            ? 'Negatif (Nakit Çıkışı)'
+            : 'Nötr';
 
     // Bütünlük Nöbetçisi (Invariant Sentinel): Değer sürücülerinin gerçekleşen mali tablolara uyumunu doğrula ve onar
     InvariantSentinel.validateAndHealDrivers(drivers, {
@@ -412,18 +424,18 @@ HESAPLANAN DİNAMİK DEĞERLEME VE ADİL DEĞER ÇERÇEVESİ (RAPORUNDA BU DEĞE
 ${valuation.gordon_formula_text ? `- Ön-Hesaplanmış Değerleme Formülü Metni: ${valuation.gordon_formula_text}\n` : ''}
 
 SERMAYE MALİYETİ (WACC) VE FISHER REEL KÂRLILIK PARAMETRELERİ (IV. VE VI. BÖLÜMLERDE BU DEĞERLERİ KULLANACAKSIN):
-- Nominal WACC: %${nominalWaccVal}
-- Beklenen Enflasyon: %${expectedInfVal}
-- Reel Sermaye Maliyeti (Reel WACC - Fisher Denklemi [(1 + WACC) / (1 + Enflasyon) - 1]): %${realWaccVal}
-- Yıllıklandırılmış ROIC: %${roicVal}
-- Reel EVA Makası (ROIC - Reel WACC): ${Number(evaSpreadVal) >= 0 ? '+' : ''}${evaSpreadVal} puan
+- Nominal WACC: ${nominalWaccVal !== null ? `%${nominalWaccVal}` : 'Veri Yok'}
+- Beklenen Enflasyon: ${expectedInfVal !== null ? `%${expectedInfVal}` : 'Veri Yok'}
+- Reel Sermaye Maliyeti (Reel WACC - Fisher Denklemi [(1 + WACC) / (1 + Enflasyon) - 1]): ${realWaccVal !== null ? `%${realWaccVal}` : 'Veri Yok'}
+- Yıllıklandırılmış ROIC: ${roicVal !== null ? `%${roicVal}` : 'Veri Yok'}
+- Reel EVA Makası (ROIC - Reel WACC): ${evaSpreadVal !== null ? `${Number(evaSpreadVal) >= 0 ? '+' : ''}${evaSpreadVal} puan` : 'Veri Yok'}
 
 ${netOcfVal ? `NAKİT AKIŞI VE YATIRIM HARCAMASI GÖSTERGELERİ (II. BÖLÜMDE BU TANIMLARI BİREBİR KULLANACAKSIN):
 - Net İşletme Nakit Akışı (KAP resmi çalışma sermayesi ve vergi sonrası): ${(netOcfVal / 1e9).toFixed(2)} Milyar TL ${netIncomeVal ? `[Net kârın %${((netOcfVal / netIncomeVal) * 100).toFixed(1)}'i]` : ''}
 ${grossOcfVal ? `- İşletme Sermayesi Öncesi Brüt Faaliyet Nakit Akışı: ${(grossOcfVal / 1e9).toFixed(2)} Milyar TL ${netIncomeVal ? `[Net kârın %${((grossOcfVal / netIncomeVal) * 100).toFixed(1)}'i]` : ''}` : ''}
 ${tangibleCapexVal ? `- Maddi ve Maddi Olmayan Duran Varlık Yatırımı (Tangible CAPEX): ${(Math.abs(tangibleCapexVal) / 1e9).toFixed(2)} Milyar TL` : ''}
 ${totalCapexVal ? `- Toplam Yatırım Nakit Çıkışı (Finansal vb. dahil): ${(Math.abs(totalCapexVal) / 1e9).toFixed(2)} Milyar TL` : ''}
-- Serbest Nakit Akışı (FCF): Güçlü Pozitif [Net OCF bazlı ${(latestItem?.free_cash_flow ? (latestItem.free_cash_flow / 1e9).toFixed(2) : ((netOcfVal - Math.abs(tangibleCapexVal || 0)) / 1e9).toFixed(2))} Milyar TL ${latestItem?.gross_free_cash_flow ? `| Brüt OCF bazlı ${(latestItem.gross_free_cash_flow / 1e9).toFixed(2)} Milyar TL` : ''}]
+- Serbest Nakit Akışı (FCF): ${fcfPolarityLabel} [Net OCF bazlı ${computedFcfVal !== null ? (computedFcfVal / 1e9).toFixed(2) : '0.00'} Milyar TL ${latestItem?.gross_free_cash_flow ? `| Brüt OCF bazlı ${(latestItem.gross_free_cash_flow / 1e9).toFixed(2)} Milyar TL` : ''}]
 ` : ''}
 ALGORİTMİK FİNANSAL SAĞLIK VE KARAR OPTİMİZASYONU:
 - Sektörel Analiz Skoru: ${scoreResult.totalScore}/100

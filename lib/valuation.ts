@@ -1674,7 +1674,15 @@ export function syncReportTextWithValuation(
     ? String(targetDecision).toUpperCase()
     : null;
   if (cleanDec) {
-    text = text.replace(/Analist\s+Karar[ıi]\s*[:=-]\s*(?:\*{0,2}\s*\[?\s*\*{0,2}\s*(?:ALMA|SAT|AL|NÖTR|NOTR|TUT)\s*\*{0,2}\s*\]?\s*\*{0,2})/gi, `Analist Kararı: **[${cleanDec}]**`);
+    const decisionPattern = /(?:###\s*)?Analist\s+Karar[ıi]\s*[:=-]\s*(?:\*{0,2}\s*\[?\s*\*{0,2}\s*(?:ALMA|SAT|AL|NÖTR|NOTR|TUT)\s*\*{0,2}\s*\]?\s*\*{0,2})/gi;
+    if (decisionPattern.test(text)) {
+      text = text.replace(decisionPattern, (matched) => {
+        const prefix = /^\s*###/i.test(matched) ? '### ' : '';
+        return `${prefix}Analist Kararı: **[${cleanDec}]**`;
+      });
+    } else {
+      text = `${text.trimEnd()}\n\n### Analist Kararı: **[${cleanDec}]**`;
+    }
   }
 
   // 5.1 Sektörel Karne Skoru & Sağlık Skoru Özet Paragrafı senkronizasyonu
@@ -3281,6 +3289,10 @@ export function calculateSectorScore(
       r4 = 'Kârlılık İllüzyonu: Net kâr pozitif olmasına rağmen işletme nakit akışı negatiftir.';
       st4 = 'danger';
       anomalies.push('Sağlık Makyajlı Bilanço: OCF negatif.');
+    } else if (netIncome !== null && netIncome < 0) {
+      s4 = 12;
+      r4 = 'Operasyonel nakit akışı izlense de şirket net zararda olduğu için kârlılık teyidi gereklidir.';
+      st4 = 'warning';
     } else if (ocf !== null && ocf > 0) {
       s4 = 25;
       r4 = 'Güçlü Nakit Üretimi: Yurt içi ve medikal turizm hasta trafiği operasyonel nakit akışını güçlü destekliyor.';
@@ -3526,6 +3538,40 @@ export function calculateSectorScore(
       }
       if (!anomalies.some(a => a.includes('EVA') || a.includes('Brüt Kâr') || a.includes('Zarar'))) {
         anomalies.push('Ağır Net Zarar ve Sermaye Değer Yıkımı');
+      }
+    }
+
+    // Evrensel Net Zarar Skor Tavanı (<= 64/100): Net zarardaki şirketler hiçbir sektörde 70+ puan alamaz.
+    const uNetTtm = parseFinancialNumber(latest?.net_income_ttm);
+    const uEbit = parseFinancialNumber(latest?.operating_profit ?? latest?.ebit);
+    const uGross = parseFinancialNumber(latest?.gross_profit);
+    const isHarmlessRetailReeskont =
+      sector === 'RETAIL' &&
+      uGross !== null && uGross > 0 &&
+      (uEbitda ?? 0) > 0 &&
+      uNet !== null && uNet > 0;
+    const isGenuineLossMaker =
+      (uNet !== null && uNet < 0 && (uNetTtm === null || uNetTtm < 0)) ||
+      (!isBalanceSheetSector && !isHarmlessRetailReeskont && uEbit !== null && uEbit < 0 && (uNet === null || uNet < 0));
+
+    if (isGenuineLossMaker) {
+      const currentSum = breakdown.reduce((acc, item) => acc + item.score, 0);
+      if (currentSum > 64) {
+        const scale = 64 / currentSum;
+        for (const item of breakdown) {
+          item.score = Math.max(1, Math.floor(item.score * scale));
+          if (item.score > 14) item.status = 'warning';
+        }
+        let cappedSum = breakdown.reduce((acc, item) => acc + item.score, 0);
+        while (cappedSum > 64) {
+          const maxItem = breakdown.reduce((best, cur) => (cur.score > best.score ? cur : best), breakdown[0]);
+          if (!maxItem || maxItem.score <= 1) break;
+          maxItem.score -= 1;
+          cappedSum -= 1;
+        }
+        if (!anomalies.some(a => a.includes('Net Zarar Skor Tavanı'))) {
+          anomalies.push('Net Zarar Skor Tavanı: Net zarardaki şirketin toplam skoru 64/100 ile sınırlandırıldı.');
+        }
       }
     }
   }
@@ -9506,8 +9552,8 @@ export function computeSectorValuationAndDrivers(
       );
       const forwardEbitda = ebitdaFull > 0 ? ebitdaFull * (1 + clampedRevG) : 0;
       const targetEvMultiple = isMarketing
-        ? Number(Math.min(8.5, Math.max(5.5, secMult.ev * 0.85)).toFixed(2))
-        : Number(Math.min(7.8, secMult.ev * 0.82).toFixed(2));
+        ? Number(Math.min(8.0, Math.max(5.0, secMult.ev * 0.80)).toFixed(2))
+        : Number(Math.min(7.2, secMult.ev * 0.78).toFixed(2));
       syncTargetMultipleDriver(targetEvMultiple, 'FD/FAVÖK');
       const enterpriseVal = forwardEbitda * targetEvMultiple;
 
@@ -9542,6 +9588,16 @@ export function computeSectorValuationAndDrivers(
       );
       fairValue = blended.fairValue;
       formulaStr = blended.formulaStr;
+      if (fairValue > 0 && effectiveShareCount > 0) {
+        const revEquity = revFull > 0 ? Math.max(0, revFull * (1 + clampedRevG) * (isMarketing ? 1.1 : 0.85) - totalDebtBridge) / effectiveShareCount : Infinity;
+        const niCap = forwardNet > 0 ? (forwardNet * 14.0) / effectiveShareCount : Infinity;
+        const capCand = Math.min(revEquity, niCap);
+        const fundamentalCeil = Number.isFinite(capCand) && capCand > 0 ? Math.max(bvps * 3.5, capCand) : 0;
+        if (fundamentalCeil > 0 && fairValue > fundamentalCeil) {
+          fairValue = fundamentalCeil;
+          formulaStr += ' [Temel Tavan Korumalı]';
+        }
+      }
     }
   } else if (isHealthcareSector(detectedOfficialSecName, currentTickerUpper) || (sector as string) === 'HEALTHCARE') {
     const latestEbitda = parseFinancialNumber(latest?.ebitda) ?? 0;
@@ -9593,7 +9649,7 @@ export function computeSectorValuationAndDrivers(
 
       const secMult = resolveOfficialSectorMultiples(detectedOfficialSecName || 'Sağlık ve İlaç', { ev: 5.58, pe: 14.88, pb: 1.67 });
       const forwardEbitda = ebitdaFull > 0 ? ebitdaFull * (1 + clampedRevG) : 0;
-      const targetEvMultiple = Number(Math.max(7.0, Math.min(10.5, secMult.ev * 1.50)).toFixed(2));
+      const targetEvMultiple = Number(Math.max(6.0, Math.min(8.5, secMult.ev * 1.15)).toFixed(2));
       syncTargetMultipleDriver(targetEvMultiple, 'FD/FAVÖK');
       const enterpriseVal = forwardEbitda * targetEvMultiple;
 
@@ -9606,7 +9662,7 @@ export function computeSectorValuationAndDrivers(
 
       const bvps = totalEquityFull > 0 ? (totalEquityFull / effectiveShareCount) : 0;
       const forwardBvps = resolveSafeForwardBvps(bvps, 0.35, 0.70);
-      const positiveHealthcarePb = Math.max(2.0, Math.min(4.20, (roe !== null && roe > 0) ? (roe / 12.0) : secMult.pb));
+      const positiveHealthcarePb = Math.max(1.5, Math.min(3.20, (roe !== null && roe > 0) ? (roe / 13.0) : secMult.pb));
       const justifiedPb = resolveSafeJustifiedPb(positiveHealthcarePb, secMult.pb, enterpriseVal, totalDebtBridge, netFull);
       const pbPerShare = forwardBvps * justifiedPb;
 
@@ -9626,6 +9682,13 @@ export function computeSectorValuationAndDrivers(
       );
       fairValue = blended.fairValue;
       formulaStr = blended.formulaStr;
+      if (fairValue > 0 && effectiveShareCount > 0 && forwardNet > 0) {
+        const fundamentalCeil = Math.max(bvps * 3.5, (forwardNet * 15.0) / effectiveShareCount);
+        if (fundamentalCeil > 0 && fairValue > fundamentalCeil) {
+          fairValue = fundamentalCeil;
+          formulaStr += ' [Temel Tavan Korumalı]';
+        }
+      }
     }
   } else if (isConstructionContractingSector(detectedOfficialSecName, currentTickerUpper)) {
     modelName = 'Uluslararası İnşaat - Taahhüt, EPC & Döviz Nakit Modeli (Backlog & Net Nakit Köprüsü)';
@@ -10781,6 +10844,11 @@ export function computeSectorValuationAndDrivers(
   valuation.final_decision = optimization.finalDecision;
   valuation.decision = optimization.finalDecision;
 
+  if (optimization.finalDecision === 'ALMA' && valuation.discount_pct != null && valuation.discount_pct > 30) {
+    valuation.alma_paper_upside_warning =
+      'Değer Kapanı Uyarısı: Kâğıt üzerindeki yüksek getiri potansiyeli temel riskler nedeniyle gerçekleştirilebilir kabul edilmez (Karar: ALMA).';
+  }
+
   return { drivers, valuation, scoreResult, optimization };
 }
 
@@ -10995,21 +11063,29 @@ export function generateAlgorithmicReportFallback(params: {
   const opLeverageSensitivity = ebitdaMarginVal !== null
     ? Math.max(3.2, Math.min(8.5, (100 / Math.max(Math.abs(ebitdaMarginVal), 8)))).toFixed(1)
     : null;
-  const marginSensitivityVerdict = ebitdaMarginVal === null
-    ? `Operasyonel marj verisi mevcut dönem için hesaplanamadığından marj kaldıracı duyarlılığı izlenmektedir.`
-    : (ebitdaMarginVal <= 0
-        ? `Şirketin ${ebitdaMarginDisp} düzeyindeki negatif FAVÖK marjı operasyonel zarar üretildiğini göstermektedir. Maliyetlerin kontrol altına alınıp pozitif operasyonel kâra geçilmesi değerleme açısından kritik önceliktir (**Operasyonel zarar riski / Olumsuz**).`
-        : ebitdaMarginVal >= 18
-        ? `Şirketin ${ebitdaMarginDisp} seviyesindeki yüksek FAVÖK marjı, maliyet şoklarına karşı geniş bir emniyet tamponu sağlamaktadır. Marjlarda yaşanabilecek her 100 baz puanlık (%1,0) iyileşme adil değeri yaklaşık %${opLeverageSensitivity} oranında yukarı taşıma potansiyeline sahiptir (**Operasyonel kaldıraç açısından olumlu**).`
-        : `Şirketin ${ebitdaMarginDisp} düzeyindeki operasyonel marjı, girdi maliyetlerindeki artışlara karşı hassastır. Marjlardaki her 100 baz puanlık daralma net kârlılığı hızla eritebileceğinden, maliyet disiplini ve hacim artışı kilit önemdedir (**Operasyonel hassasiyet açısından temkinli izlenmeli**).`);
+  const marginSensitivityVerdict = isBank
+    ? `Bankacılık modelinde değerleme hassasiyeti Net Faiz Marjı (NIM), kredi-mevduat makası ve özkaynak kârlılığı (**${roeDisp}**) üzerinden şekillenmektedir. Fonlama maliyetindeki her 100 baz puanlık değişim özkaynak getirisini doğrudan etkiler.`
+    : isIns
+      ? (ebitdaMarginVal === null
+          ? `Teknik kârlılık ve bileşik oran verisi mevcut dönem için izlenmektedir.`
+          : `Sigortacılıkta **${ebitdaMarginDisp}** seviyesindeki teknik kârlılık marjı ile hasar-prim disiplini değerlemenin ana belirleyicisidir (**Teknik kârlılık hassasiyeti**).`)
+      : (ebitdaMarginVal === null
+          ? `Operasyonel marj verisi mevcut dönem için hesaplanamadığından marj kaldıracı duyarlılığı izlenmektedir.`
+          : (ebitdaMarginVal <= 0
+              ? `Şirketin ${ebitdaMarginDisp} düzeyindeki negatif FAVÖK marjı operasyonel zarar üretildiğini göstermektedir. Maliyetlerin kontrol altına alınıp pozitif operasyonel kâra geçilmesi değerleme açısından kritik önceliktir (**Operasyonel zarar riski / Olumsuz**).`
+              : ebitdaMarginVal >= 18
+              ? `Şirketin ${ebitdaMarginDisp} seviyesindeki yüksek FAVÖK marjı, maliyet şoklarına karşı geniş bir emniyet tamponu sağlamaktadır. Marjlarda yaşanabilecek her 100 baz puanlık (%1,0) iyileşme adil değeri yaklaşık %${opLeverageSensitivity} oranında yukarı taşıma potansiyeline sahiptir (**Operasyonel kaldıraç açısından olumlu**).`
+              : `Şirketin ${ebitdaMarginDisp} düzeyindeki operasyonel marjı, girdi maliyetlerindeki artışlara karşı hassastır. Marjlardaki her 100 baz puanlık daralma net kârlılığı hızla eritebileceğinden, maliyet disiplini ve hacim artışı kilit önemdedir (**Operasyonel hassasiyet açısından temkinli izlenmeli**).`));
 
-  const waccSensitivityVerdict = isNetCash === true
-    ? `Bilançodaki Net Nakit pozisyonu sayesinde şirket, faiz artışlarından olumsuz etkilenmek yerine faiz geliri yazarak kârlılığını sigortalamaktadır. Sermaye maliyetindeki oynaklıklar adil değer üzerinde sınırlı baskı yaratır (**Faiz şoklarına karşı korumalı / Olumlu**).`
-    : (netDebtToEbitda === null
-        ? `Net Borç / FAVÖK oranı mevcut verilerle hesaplanamadığından finansman duyarlılığı bilanço kalemleri üzerinden izlenmelidir.`
-        : netDebtToEbitda <= 1.8
-        ? `Net Borç / FAVÖK oranının ${netDebtToEbitda.toFixed(2)}x seviyesinde olması borç servisinin yönetilebilir olduğunu teyit etmektedir. Faiz oranlarında 100 baz puanlık artış adil değeri yaklaşık %2-3 oranında törpüleyebilir (**Yönetilebilir faiz riski**).`
-        : `Net Borç / FAVÖK oranının ${netDebtToEbitda.toFixed(2)}x düzeyinde bulunması, faiz oranlarındaki yükselişin finansman giderlerini artırarak kârlılığı baskılayabileceğini göstermektedir (**Borç ve faiz duyarlılığı açısından temkinli/olumsuz**).`);
+  const waccSensitivityVerdict = (isBank || isIns)
+    ? `Finansal kurum değerlemesinde özkaynak maliyeti (**${realWaccDisp}** reel baz) ve uzun vadeli tahvil faizlerindeki değişimler hedef PD/DD çarpanını doğrudan etkiler.`
+    : (isNetCash === true
+        ? `Bilançodaki Net Nakit pozisyonu sayesinde şirket, faiz artışlarından olumsuz etkilenmek yerine faiz geliri yazarak kârlılığını sigortalamaktadır. Sermaye maliyetindeki oynaklıklar adil değer üzerinde sınırlı baskı yaratır (**Faiz şoklarına karşı korumalı / Olumlu**).`
+        : (netDebtToEbitda === null
+            ? `Net Borç / FAVÖK oranı mevcut verilerle hesaplanamadığından finansman duyarlılığı bilanço kalemleri üzerinden izlenmelidir.`
+            : netDebtToEbitda <= 1.8
+            ? `Net Borç / FAVÖK oranının ${netDebtToEbitda.toFixed(2)}x seviyesinde olması borç servisinin yönetilebilir olduğunu teyit etmektedir. Faiz oranlarında 100 baz puanlık artış adil değeri yaklaşık %2-3 oranında törpüleyebilir (**Yönetilebilir faiz riski**).`
+            : `Net Borç / FAVÖK oranının ${netDebtToEbitda.toFixed(2)}x düzeyinde bulunması, faiz oranlarındaki yükselişin finansman giderlerini artırarak kârlılığı baskılayabileceğini göstermektedir (**Borç ve faiz duyarlılığı açısından temkinli/olumsuz**).`));
 
   let stressTestVerdict = '';
   const bearPriceDisplay = bearPriceNum !== null ? bearPriceNum.toFixed(2) : 'Veri Yok';
@@ -11060,11 +11136,15 @@ $$`;
     ? `Kârlılık, yapay borç kaldıracından ziyade operasyonel verimlilik ve marj gücünden beslenmektedir (**Sektörel Rekabet Gücü Açısından Olumlu**).`
     : `DuPont bileşenleri dönemsel sermaye devri ve marj dengesini yansıtmaktadır (**Dengeli görünüm**).`;
 
-  const cat1Text = revGrowthVal === null
-    ? `Hasılat büyümesi ve operasyonel marj performansının çeyreklik bilançolarda istikrarlı biçimde teyit edilmesi.`
-    : (revGrowthVal >= 0
-        ? `Beklenen ${formatPct(revGrowthVal)} hasılat artışının ve ${ebitdaMarginVal !== null ? `${ebitdaMarginDisp} FAVÖK marjı` : 'operasyonel marj'} disiplininin çeyreklik bilançolarda teyit edilmesi.`
-        : `Hasılat daralmasının (${formatPct(revGrowthVal)}) talep toparlanmasıyla dengelenmesi ve ${ebitdaMarginVal !== null ? `${ebitdaMarginDisp} düzeyindeki FAVÖK marjının` : 'operasyonel marjın'} güçlenmesi.`);
+  const cat1Text = isBank
+    ? `Net faiz marjı (NIM), kredi büyümesi ve özkaynak kârlılığının (${roeDisp}) çeyreklik bilançolarda istikrarlı biçimde korunması.`
+    : isIns
+      ? `Brüt prim üretimi ve teknik kârlılık (${ebitdaMarginVal !== null ? `${ebitdaMarginDisp} teknik marj` : 'bileşik oran'}) disiplininin çeyreklik dönemlerde sürdürülmesi.`
+      : (revGrowthVal === null
+          ? `Hasılat büyümesi ve operasyonel marj performansının çeyreklik bilançolarda istikrarlı biçimde teyit edilmesi.`
+          : (revGrowthVal >= 0
+              ? `Beklenen ${formatPct(revGrowthVal)} hasılat artışının ve ${ebitdaMarginVal !== null ? `${ebitdaMarginDisp} FAVÖK marjı` : 'operasyonel marj'} disiplininin çeyreklik bilançolarda teyit edilmesi.`
+              : `Hasılat daralmasının (${formatPct(revGrowthVal)}) talep toparlanmasıyla dengelenmesi ve ${ebitdaMarginVal !== null ? `${ebitdaMarginDisp} düzeyindeki FAVÖK marjının` : 'operasyonel marjın'} güçlenmesi.`));
 
   const cat2Text = isBank
     ? `Özkaynak kârlılığının (${roeDisp}) ve BDDK sermaye yeterliliği tamponunun korunarak temettü ve içsel özkaynak birikiminin güçlenmesi.`
@@ -11072,11 +11152,15 @@ $$`;
         ? `Serbest nakit akışı üretiminin (**${fmtAmt(freeCashFlowVal)}** seviyesinde) korunarak bilanço esnekliğinin artması.`
         : `İşletme sermayesi ve yatırım döngüsünün tamamlanarak serbest nakit akışının yeniden pozitif bölgeye geçmesi ve tahsilat gücünün teyit edilmesi.`);
 
-  const marginFloorRiskText = ebitdaMarginVal === null
-    ? `Operasyonel kâr marjlarında girdi maliyetleri kaynaklı yaşanabilecek daralma temel yatırım tezini zedeleyebilir.`
-    : (ebitdaMarginVal <= 0
-        ? `Mevcut negatif FAVÖK marjının (${ebitdaMarginDisp}) maliyet disiplini sağlanamaması halinde kronik operasyonel nakit yakımına dönüşmesi temel yatırım tezini zedeleyebilir.`
-        : `Operasyonel marjların ${formatPct(ebitdaMarginVal * 0.75)} seviyesinin altına gerilemesi temel yatırım tezini zedeleyebilir.`);
+  const marginFloorRiskText = isBank
+    ? `Net faiz marjında (NIM) fonlama maliyeti kaynaklı daralma veya takipteki kredilerde (NPL) artış özkaynak kârlılığını baskılayabilir.`
+    : isIns
+      ? `Hasar frekansı artışıyla bileşik oranın %100 eşiğinin üzerine çıkması teknik kârlılığı zedeleyebilir.`
+      : (ebitdaMarginVal === null
+          ? `Operasyonel kâr marjlarında girdi maliyetleri kaynaklı yaşanabilecek daralma temel yatırım tezini zedeleyebilir.`
+          : (ebitdaMarginVal <= 0
+              ? `Mevcut negatif FAVÖK marjının (${ebitdaMarginDisp}) maliyet disiplini sağlanamaması halinde kronik operasyonel nakit yakımına dönüşmesi temel yatırım tezini zedeleyebilir.`
+              : `Operasyonel marjların ${formatPct(ebitdaMarginVal * 0.75)} seviyesinin altına gerilemesi temel yatırım tezini zedeleyebilir.`));
 
   const targetMultDisplay = drivers?.target_multiple?.value
     ? (String(drivers.target_multiple.value).endsWith('x') || String(drivers.target_multiple.value).includes('x (') ? drivers.target_multiple.value : `${drivers.target_multiple.value}x`)
@@ -11095,7 +11179,7 @@ $$`;
 ${isBank
   ? `- **Sermaye Tamponu & Temettü Kapasitesi:** ${fcfVerdict}`
   : `- **Yatırım Harcamaları ve Serbest Nakit Akışı:** ${tangibleCapexVal !== null ? `Maddi duran varlık yatırımları **${fmtAmt(Math.abs(tangibleCapexVal))}** düzeyindedir. ` : ''}${fcfVerdict}`}
-- **Sermaye Verimliliği (DuPont ROE & Marjlar):** Şirketin özkaynak kârlılığı (ROE) **${roeDisp}** ve operasyonel FAVÖK marjı **${ebitdaMarginDisp}** olarak gerçekleşmiştir. ${roeVerdict}
+- **Sermaye Verimliliği (DuPont ROE & Marjlar):** ${isBank ? `Şirketin özkaynak kârlılığı (ROE) **${roeDisp}** olarak gerçekleşmiştir.` : isIns ? `Şirketin özkaynak kârlılığı (ROE) **${roeDisp}** ve teknik kârlılık marjı **${ebitdaMarginDisp}** olarak gerçekleşmiştir.` : `Şirketin özkaynak kârlılığı (ROE) **${roeDisp}** ve operasyonel FAVÖK marjı **${ebitdaMarginDisp}** olarak gerçekleşmiştir.`} ${roeVerdict}
 
 ## III. SEKTÖREL REKABET VE DU PONT ANALİZİ
 > ${sectorDef.title} sektörü standartlarına göre büyüme ivmesi, pazar gücü ve DuPont 5 aşamalı kârlılık dinamikleri değerlendirilmiştir.
