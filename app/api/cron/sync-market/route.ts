@@ -1,16 +1,18 @@
 import { NextResponse } from 'next/server';
 import { getMarketCockpitOverview } from '@/lib/cockpit-service';
 import { fetchAllIsYatirimMultiples } from '@/lib/isyatirim-service';
-import { fetchLiveBistPrice } from '@/lib/bist-service';
+import { fetchLiveBistPrice, fetchAndAnalyzeBistCompany } from '@/lib/bist-service';
 import { getSupabaseForAuthorizedWrite, isSupabaseConfigured } from '@/lib/supabase';
 import { checkRateLimitAsync, constantTimeEqual, isValidTicker, normalizeTicker } from '@/lib/security';
 import { computeSplitAdjustmentForReport, scaleExtractedValuationBySplit } from '@/lib/stock-split';
 import {
   parseFinancialNumber,
+  parsePeriodSortKey,
   computeSectorValuationAndDrivers,
+  generateAlgorithmicReportFallback,
   syncReportTextWithValuation,
 } from '@/lib/valuation';
-import { detectSector, type SectorType } from '@/lib/sectors';
+import { detectSector, getSectorDefinition, type SectorType } from '@/lib/sectors';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -88,29 +90,47 @@ async function runMarketSync(req: Request) {
     errors.push(`Kokpit endeks senkronizasyonu başarısız: ${String(cockpitRes.reason?.message || cockpitRes.reason || 'Bilinmeyen hata')}`);
   }
 
+  let multiplesMap: Record<string, any> | null = null;
   if (multiplesRes.status === 'fulfilled' && multiplesRes.value) {
+    multiplesMap = multiplesRes.value;
     multiplesCount = Object.keys(multiplesRes.value).length;
   } else if (multiplesRes.status === 'rejected') {
     errors.push(`İş Yatırım çarpan senkronizasyonu başarısız: ${String(multiplesRes.reason?.message || multiplesRes.reason || 'Bilinmeyen hata')}`);
   }
 
-  // 2. Supabase kayıtlı en eski güncellenmiş en fazla 5 hissenin canlı fiyatını güncelle
+  // 2. Supabase kayıtlı raporları olay tabanlı (yeni bilanço öncelikli) + en eski güncellenmiş 15 hisseyi tazele
   if (isSupabaseConfigured()) {
     const supabase = getSupabaseForAuthorizedWrite();
     if (supabase) {
       try {
         const { data: rows, error: selErr } = await supabase
           .from('valuation_reports')
-          .select('id, ticker, sector, price, fair_value, decision, score, report, created_at, updated_at, extracted_data')
+          .select('id, ticker, sector, period, price, fair_value, decision, score, report, created_at, updated_at, extracted_data')
           .order('updated_at', { ascending: true, nullsFirst: true })
-          .limit(40);
+          .limit(60);
 
         if (selErr) {
           errors.push(`Supabase rapor sorgusu hatası: ${selErr.message}`);
         } else if (Array.isArray(rows) && rows.length > 0) {
+          const hasNewerEarnings = (row: any, sym: string): boolean => {
+            const multRec = multiplesMap?.[sym];
+            if (!multRec || multRec.isBaselineFallback || !multRec.lastPeriod) return false;
+            const livePeriodKey = parsePeriodSortKey(String(multRec.lastPeriod));
+            const rowPeriodKey = parsePeriodSortKey(String(row?.period || row?.extracted_data?.reporting_period || ''));
+            return livePeriodKey > 0 && rowPeriodKey > 0 && livePeriodKey > rowPeriodKey;
+          };
+
+          const prioritizedRows = [...rows].sort((a, b) => {
+            const symA = normalizeTicker(a?.ticker);
+            const symB = normalizeTicker(b?.ticker);
+            const newerA = symA && hasNewerEarnings(a, symA) ? 1 : 0;
+            const newerB = symB && hasNewerEarnings(b, symB) ? 1 : 0;
+            return newerB - newerA;
+          });
+
           const seenTickers = new Set<string>();
           const targetRows: typeof rows = [];
-          for (const row of rows) {
+          for (const row of prioritizedRows) {
             const sym = normalizeTicker(row?.ticker);
             if (!sym || !isValidTicker(sym) || seenTickers.has(sym)) continue;
             seenTickers.add(sym);
@@ -120,10 +140,77 @@ async function runMarketSync(req: Request) {
 
           reportsChecked = targetRows.length;
           const nowIso = new Date().toISOString();
+          const currentDateStr = new Date().toLocaleDateString('tr-TR', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          });
+          let fullReanalyzedCount = 0;
 
           for (const row of targetRows) {
             const sym = normalizeTicker(row.ticker);
             try {
+              if (fullReanalyzedCount < 3 && hasNewerEarnings(row, sym)) {
+                fullReanalyzedCount++;
+                const fresh = await fetchAndAnalyzeBistCompany(sym);
+                if (fresh?.success && fresh.valuation && fresh.valuation.fair_value > 0) {
+                  const rowSector: SectorType =
+                    (detectSector(sym, fresh.company_name) as SectorType) ||
+                    (row.sector as SectorType) ||
+                    'INDUSTRIAL';
+                  const sectorDef = getSectorDefinition(rowSector);
+                  const freshPriceNum = Number(fresh.current_price) || parseFinancialNumber(row.price) || 0;
+                  const freshPriceStr = freshPriceNum > 0 ? freshPriceNum.toFixed(2) : String(row.price || '0');
+                  const nextDecision =
+                    fresh.optimization?.finalDecision ||
+                    fresh.valuation.final_decision ||
+                    fresh.valuation.decision ||
+                    row.decision;
+                  const nextScoreStr =
+                    fresh.scoreResult?.totalScore != null ? `${fresh.scoreResult.totalScore}/100` : row.score;
+                  const fallbackReport = generateAlgorithmicReportFallback({
+                    ticker: sym,
+                    sector: rowSector,
+                    sectorDef,
+                    price: freshPriceStr,
+                    valuation: fresh.valuation,
+                    drivers: fresh.drivers,
+                    scoreResult: fresh.scoreResult,
+                    optimization: fresh.optimization,
+                    currentDateStr,
+                    extractedData: fresh,
+                    unifiedMetrics: fresh.unified_metrics,
+                  });
+                  const syncedReport = syncReportTextWithValuation(
+                    fallbackReport,
+                    fresh.valuation,
+                    fresh.scoreResult,
+                    fresh.drivers,
+                    freshPriceNum > 0 ? freshPriceNum : undefined,
+                    fresh
+                  );
+                  const { error: freshErr } = await supabase
+                    .from('valuation_reports')
+                    .update({
+                      sector: rowSector,
+                      period: fresh.reporting_period || row.period,
+                      price: freshPriceStr,
+                      fair_value: `${fresh.valuation.fair_value.toFixed(2)} TL`,
+                      decision: nextDecision,
+                      score: nextScoreStr,
+                      report: syncedReport,
+                      extracted_data: { ...fresh, saved_at: nowIso },
+                      updated_at: nowIso,
+                    })
+                    .eq('id', row.id);
+                  if (freshErr) {
+                    errors.push(`${sym} yeni bilanço güncelleme hatası: ${freshErr.message}`);
+                  } else {
+                    reportsUpdated++;
+                  }
+                  continue;
+                }
+              }
               const live = await fetchLiveBistPrice(sym);
               if (live && typeof live.price === 'number' && live.price > 0 && !live.isFallback) {
                 const nextPriceStr = live.price.toFixed(2);

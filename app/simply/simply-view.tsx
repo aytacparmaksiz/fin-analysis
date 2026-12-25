@@ -98,6 +98,9 @@ import { synthesizeInvestmentThesis } from '@/lib/investment-thesis-synthesizer'
 import { calculatePiotroskiFScore } from '@/lib/piotroski';
 import { calculateStructuralIntegrity } from '@/lib/structural-integrity';
 import StructuralIntegrityCard from '@/app/components/structural-integrity-card';
+import LivePriceDriftBanner from '@/app/components/live-price-drift-banner';
+import { buildPeerComparisonMatrix } from '@/lib/peer-comparison';
+import PeerComparisonCard from '@/app/components/peer-comparison-card';
 import {
   SECTOR_MEDIAN_BENCHMARKS,
   getCleanCompanyName,
@@ -1508,6 +1511,10 @@ export default function SimplyView({
   const structuralIntegrity = useMemo(() => {
     return calculateStructuralIntegrity(chartData, currentSector);
   }, [chartData, currentSector]);
+
+  const peerComparisonMatrix = useMemo(() => {
+    return buildPeerComparisonMatrix(report, savedReports || []);
+  }, [report, savedReports]);
 
   // Kar Tanesi SVG Koordinatları (280x280 viewBox, cx=140, cy=140, maxRadius=95)
   const radarPoints = useMemo(() => {
@@ -3016,6 +3023,23 @@ export default function SimplyView({
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Özet Panosu Hatası">
           <section id="sec-ozet" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
+
+            {/* Canlı Fiyat & Bölünme Kayması Şeridi */}
+            <LivePriceDriftBanner
+              ticker={report.ticker}
+              reportPeriod={report.period || latestData?.period}
+              reportCreatedAt={report.createdAt || (report.extractedData as any)?.saved_at}
+              reportPrice={parseFinancialNumber(report.price ?? valuationInfo?.current_price) ?? 0}
+              reportFairValue={parseFinancialNumber(report.fairValue ?? valuationInfo?.fair_value) ?? 0}
+              reportShareCount={parseFinancialNumber(
+                report.extractedData?.share_count ??
+                  (report.extractedData as any)?.shares_outstanding ??
+                  latestData?.paid_in_capital
+              )}
+              recentSplits={(report.extractedData as any)?.recent_splits}
+              alreadyAdjustedUntilTs={(report.extractedData as any)?.split_adjusted_until}
+              onRefreshAnalysis={onAnalyzeTicker}
+            />
 
             {/* Mobil Kar Tanesi Radarı & Hızlı Aksiyon Kartı (lg:hidden) */}
             <div className="lg:hidden bg-[#161a23] border border-[#2a3140] rounded-xl p-4 shadow-md flex flex-col items-center text-center space-y-3">
@@ -6713,6 +6737,12 @@ export default function SimplyView({
                 setActiveInfoPopover((prev) => (prev === 'structural' ? null : 'structural'))
               }
               onCloseInfo={() => setActiveInfoPopover(null)}
+            />
+
+            {/* 4.6D Sektör İçi Akran Karşılaştırması */}
+            <PeerComparisonCard
+              matrix={peerComparisonMatrix}
+              onSelectTicker={onSelectTicker}
             />
 
             {/* 4.7 Sermaye Tahsisi, İştirak Yapısı ve İlişkili Taraf Denetimi */}

@@ -10,6 +10,7 @@ export interface StockSplitEvent {
 export interface LiveShareMeta {
   paidInCapitalMnTl?: number | null;
   marketCapMnTl?: number | null;
+  latestPeriod?: string | null;
 }
 
 export interface SplitAdjustmentParams {

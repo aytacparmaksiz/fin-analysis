@@ -7,6 +7,16 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 30;
 
+function normalizeLastPeriod(raw: unknown): string | null {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const m1 = s.match(/^(\d{1,2})[/.-](20\d{2})$/);
+  if (m1) return `${m1[2]}/${String(Number(m1[1])).padStart(2, '0')}`;
+  const m2 = s.match(/^(20\d{2})[/.-](\d{1,2})$/);
+  if (m2) return `${m2[1]}/${String(Number(m2[2])).padStart(2, '0')}`;
+  return null;
+}
+
 const INTRADAY_CACHE_TTL_MS = 60_000;
 const MAX_INTRADAY_TICKERS = 80;
 const INTRADAY_CONCURRENCY = 15;
@@ -173,6 +183,7 @@ export async function GET(request: Request) {
             shareMeta[tk] = {
               paidInCapitalMnTl: rec.paidInCapitalMnTl,
               marketCapMnTl: rec.marketCapMnTl ?? null,
+              latestPeriod: normalizeLastPeriod(rec.lastPeriod),
             };
           }
           if (prices[tk] > 0) continue;
@@ -189,6 +200,7 @@ export async function GET(request: Request) {
             shareMeta[tk] = {
               paidInCapitalMnTl: rec.paidInCapitalMnTl,
               marketCapMnTl: rec.marketCapMnTl ?? null,
+              latestPeriod: normalizeLastPeriod(rec.lastPeriod),
             };
           }
           const px = rec?.lastPrice;

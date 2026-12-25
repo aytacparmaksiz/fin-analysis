@@ -94,6 +94,10 @@ import {
   type StockSplitEvent,
   type LiveShareMeta
 } from '@/lib/stock-split';
+import { computeModelBacktestScorecard } from '@/lib/backtest-engine';
+import BacktestScorecardPanel from './components/backtest-scorecard';
+import { buildPortfolioAlerts } from '@/lib/alert-center';
+import AlertCenterPanel from './components/alert-center-panel';
 
 import {
   computeSectorValuationAndDrivers,
@@ -1461,6 +1465,8 @@ export default function ValuationTerminal({
   const [liveSplitMap, setLiveSplitMap] = useState<Record<string, StockSplitEvent[]>>({});
   const [liveShareMetaMap, setLiveShareMetaMap] = useState<Record<string, LiveShareMeta>>({});
   const [livePriceUpdatedAt, setLivePriceUpdatedAt] = useState<string | null>(null);
+  const [showBacktestScorecard, setShowBacktestScorecard] = useState<boolean>(false);
+  const [isResyncingDb, setIsResyncingDb] = useState<boolean>(false);
   const [isRefreshingLivePrices, setIsRefreshingLivePrices] = useState<boolean>(false);
   const hasAutoFetchedLivePricesRef = useRef<boolean>(false);
 
@@ -1544,6 +1550,49 @@ export default function ValuationTerminal({
       liveShareMetaMap
     );
   }, [savedReports, portfolioTickers, architectConfig, livePriceMap, liveSplitMap, liveShareMetaMap]);
+
+  const backtestScorecard = useMemo(() => {
+    return computeModelBacktestScorecard(savedReports, livePriceMap, liveSplitMap);
+  }, [savedReports, livePriceMap, liveSplitMap]);
+
+  const portfolioAlerts = useMemo(() => {
+    return buildPortfolioAlerts({
+      savedReports,
+      portfolioTickers,
+      favoriteTickers,
+      livePriceMap,
+      liveSplitMap,
+      liveShareMetaMap,
+    });
+  }, [savedReports, portfolioTickers, favoriteTickers, livePriceMap, liveSplitMap, liveShareMetaMap]);
+
+  const handleResyncDatabase = useCallback(async () => {
+    if (isResyncingDb) return;
+    setIsResyncingDb(true);
+    try {
+      const res = await fetch('/api/reports/resync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(typeof getAuthHeaders === 'function' ? getAuthHeaders() : {}),
+        },
+        body: JSON.stringify({ limit: 40 }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok || !json?.ok) {
+        showUiToast(json?.error || 'Toplu motor hizalama başarısız oldu (yetki veya bağlantı hatası).', 'error');
+        return;
+      }
+      showUiToast(`Motora hizalama tamamlandı: ${json.updated || 0}/${json.scanned || 0} rapor güncellendi.`, 'success');
+      if (typeof window !== 'undefined') {
+        window.location.reload();
+      }
+    } catch {
+      showUiToast('Toplu motor hizalama sırasında ağ hatası oluştu.', 'error');
+    } finally {
+      setIsResyncingDb(false);
+    }
+  }, [isResyncingDb]);
 
   // Model Portföy: her zaman sıfırdan bütçe dağıtımı (Başlangıç modu)
   const modelAllocationPlan = useMemo(() => {
@@ -9522,7 +9571,12 @@ export default function ValuationTerminal({
               const discount = (fairVal > 0 && priceNum > 0)
                 ? Number((((fairVal - priceNum) / priceNum) * 100).toFixed(1))
                 : null;
-              return { fairVal, priceNum, discount, splitBadge: splitAdj.splitBadge };
+              const liveLatestPeriod = liveShareMetaMap[sym]?.latestPeriod;
+              const hasNewerQuarter = Boolean(
+                liveLatestPeriod &&
+                parsePeriodSortKey(liveLatestPeriod) > parsePeriodSortKey(String(item.period || ''))
+              );
+              return { fairVal, priceNum, discount, splitBadge: splitAdj.splitBadge, hasNewerQuarter, liveLatestPeriod };
             };
 
             const holdingSortRowMap = isPortfolio
@@ -11302,28 +11356,75 @@ export default function ValuationTerminal({
                     })}
                   </div>
 
-                  {/* Arama */}
-                  <div className="relative w-full lg:w-64">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={analyzedSearch}
-                      onChange={(e) => setAnalyzedSearch(e.target.value)}
-                      placeholder="Hisse veya sektör ara..."
-                      className="w-full bg-[#101319] border border-[#232834] rounded-lg pl-8 pr-8 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-slate-400 transition font-sans"
-                    />
-                    {analyzedSearch && (
-                      <button
-                        type="button"
-                        onClick={() => setAnalyzedSearch('')}
-                        aria-label="Aramayı temizle"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                  {/* Araçlar & Arama */}
+                  <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                    <button
+                      type="button"
+                      onClick={() => setShowBacktestScorecard(p => !p)}
+                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                        showBacktestScorecard
+                          ? 'bg-[#f5c242]/15 border-[#f5c242]/50 text-[#f5c242]'
+                          : 'bg-[#101319] border-[#232834] text-slate-300 hover:text-white hover:border-slate-500'
+                      }`}
+                    >
+                      <Award className="w-3.5 h-3.5" />
+                      <span>Model Karnesi</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isResyncingDb}
+                      onClick={() => void handleResyncDatabase()}
+                      title="Veritabanındaki eski raporları LLM maliyeti olmadan güncel deterministik motora hizalar"
+                      className="px-3 py-1.5 rounded-lg border bg-[#101319] border-[#232834] text-slate-300 hover:text-white hover:border-slate-500 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isResyncingDb ? 'animate-spin' : ''}`} />
+                      <span>{isResyncingDb ? 'Hizalanıyor...' : 'Motora Hizala'}</span>
+                    </button>
+                    <div className="relative w-full sm:w-56">
+                      <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        type="text"
+                        value={analyzedSearch}
+                        onChange={(e) => setAnalyzedSearch(e.target.value)}
+                        placeholder="Hisse veya sektör ara..."
+                        className="w-full bg-[#101319] border border-[#232834] rounded-lg pl-8 pr-8 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-slate-400 transition font-sans"
+                      />
+                      {analyzedSearch && (
+                        <button
+                          type="button"
+                          onClick={() => setAnalyzedSearch('')}
+                          aria-label="Aramayı temizle"
+                          className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white cursor-pointer"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
+
+                {/* Portföy & Favori Uyarı Merkezi */}
+                {(isPortfolio || analyzedTab === 'FAVORITES' || analyzedTab === 'ALL') && portfolioAlerts.length > 0 && (
+                  <AlertCenterPanel
+                    alerts={portfolioAlerts}
+                    onOpenTicker={(tk) => {
+                      const target = savedReports.find((r) => (r.ticker || '').toUpperCase() === tk.toUpperCase());
+                      if (target) openReport(target.id, target.ticker);
+                    }}
+                  />
+                )}
+
+                {/* Model Performans / Backtest Karnesi */}
+                {showBacktestScorecard && (
+                  <BacktestScorecardPanel
+                    scorecard={backtestScorecard}
+                    onClose={() => setShowBacktestScorecard(false)}
+                    onOpenTicker={(tk) => {
+                      const target = savedReports.find((r) => (r.ticker || '').toUpperCase() === tk.toUpperCase());
+                      if (target) openReport(target.id, target.ticker);
+                    }}
+                  />
+                )}
 
                 {/* Şirketler Gösterimi */}
                 {sortedList.length === 0 ? (
@@ -11480,7 +11581,7 @@ export default function ValuationTerminal({
                           {sortedList.map((item) => {
                             const isAl = (item.decision || '').trim().toUpperCase() === 'AL';
                             const isAlma = (item.decision || '').trim().toUpperCase() === 'ALMA';
-                            const { fairVal, priceNum, discount, splitBadge } = getItemValuationMetrics(item);
+                            const { fairVal, priceNum, discount, splitBadge, hasNewerQuarter, liveLatestPeriod } = getItemValuationMetrics(item);
                             const companyName = (item as any).companyName || item.extractedData?.company_name || '';
                             const symUpper = (item.ticker || '').toUpperCase();
                             const inPort = portfolioTickers.includes(symUpper);
@@ -11505,6 +11606,14 @@ export default function ValuationTerminal({
                                         className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[10px] font-mono whitespace-nowrap"
                                       >
                                         {splitBadge}
+                                      </span>
+                                    )}
+                                    {hasNewerQuarter && (
+                                      <span
+                                        title={`Yeni dönem bilançosu hazır (${liveLatestPeriod})`}
+                                        className="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[10px] font-mono whitespace-nowrap"
+                                      >
+                                        Yeni Bilanço
                                       </span>
                                     )}
                                     {item.isValueTrap && (
@@ -11878,7 +11987,7 @@ export default function ValuationTerminal({
                         ? 'bg-rose-500/10 border-rose-500/30 text-rose-400'
                         : 'bg-amber-500/10 border-amber-500/30 text-amber-400';
 
-                      const { fairVal, priceNum, discount, splitBadge } = getItemValuationMetrics(item);
+                      const { fairVal, priceNum, discount, splitBadge, hasNewerQuarter, liveLatestPeriod } = getItemValuationMetrics(item);
                       const companyName = (item as any).companyName || item.extractedData?.company_name || '';
                       const symCard = (item.ticker || '').toUpperCase();
                       const inPort = portfolioTickers.includes(symCard);
@@ -11911,6 +12020,14 @@ export default function ValuationTerminal({
                                         className="text-[10px] font-mono text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30"
                                       >
                                         {splitBadge}
+                                      </span>
+                                    )}
+                                    {hasNewerQuarter && (
+                                      <span
+                                        title={`Yeni dönem bilançosu hazır (${liveLatestPeriod})`}
+                                        className="text-[10px] font-mono text-cyan-300 bg-cyan-500/15 px-1.5 py-0.5 rounded border border-cyan-500/30"
+                                      >
+                                        Yeni Bilanço
                                       </span>
                                     )}
                                     {item.period && (

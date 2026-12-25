@@ -15,6 +15,13 @@ import {
   checkRateLimitAsync,
   sanitizePromptInput,
 } from '@/lib/security';
+import { FinancialDataValidator } from '@/lib/financial-validator';
+import { detectSector, type SectorType } from '@/lib/sectors';
+import {
+  enrichAndSanitizeFinancialHistory,
+  computeSectorValuationAndDrivers,
+  syncReportTextWithValuation,
+} from '@/lib/valuation';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -52,6 +59,7 @@ export async function POST(req: Request) {
     const price = String(formData.get('price') || '').trim();
     const consensus = sanitizePromptInput(formData.get('consensus'), 1500) || 'Belirtilmedi';
     const peerMultiples = sanitizePromptInput(formData.get('peerMultiples'), 1500) || 'Belirtilmedi';
+    const rawExtractedDataStr = formData.get('extractedData')?.toString() || '';
 
     const pdfFiles = formData.getAll('files') as File[];
 
@@ -208,17 +216,64 @@ Piyasa Özeti:
 
 Analist Kararı: [AL / ALMA / NÖTR] (Net ve tavizsiz karar)`;
 
+    // 1.5. Opsiyonel yapısal veri varsa deterministik doğrulama + değerleme motorunu çalıştır
+    let detResult: ReturnType<typeof computeSectorValuationAndDrivers> | null = null;
+    let sanitizedExtracted: Record<string, any> | null = null;
+    if (rawExtractedDataStr && rawExtractedDataStr.length <= 512 * 1024) {
+      try {
+        const parsedExt = JSON.parse(rawExtractedDataStr);
+        if (parsedExt && typeof parsedExt === 'object' && Array.isArray(parsedExt.financial_history) && parsedExt.financial_history.length > 0) {
+          const detSector: SectorType =
+            (parsedExt.sector as SectorType) ||
+            detectSector(cleanTicker, parsedExt.company_name) ||
+            'INDUSTRIAL';
+          const validated = FinancialDataValidator.validateSeries(
+            parsedExt.financial_history,
+            detSector,
+            cleanTicker
+          );
+          const enriched = enrichAndSanitizeFinancialHistory({
+            ...parsedExt,
+            sector: detSector,
+            currency: parsedExt.currency || 'TRY',
+            financial_history: validated.reconciledSeries,
+          });
+          sanitizedExtracted = {
+            ...parsedExt,
+            sector: detSector,
+            financial_history: Array.isArray(enriched?.financial_history)
+              ? enriched.financial_history
+              : validated.reconciledSeries,
+          };
+          detResult = computeSectorValuationAndDrivers(
+            sanitizedExtracted,
+            parsedPrice.toFixed(2),
+            detSector
+          );
+        }
+      } catch {
+        // Yapısal veri ayrıştırılamazsa yalnızca PDF üzerinden devam edilir
+      }
+    }
+
+    const detPromptInjection = detResult?.valuation
+      ? `\nDETERMİNİSTİK DEĞERLEME ÇAPASI (BU RAKAMLAR KESİN OLUP RAPORDA KORUNMALIDIR):
+- Hesaplanan Adil Değer: ${detResult.valuation.fair_value} TL (Ayı: ${detResult.valuation.bear_price} TL | Boğa: ${detResult.valuation.bull_price} TL)
+- İskonto / Potansiyel: %${detResult.valuation.discount_pct}
+- Sektörel Skor: ${detResult.scoreResult.totalScore}/100 | Nihai Karar: ${detResult.optimization.finalDecision}\n`
+      : '';
+
     const promptText = `Hisse Kodu: ${cleanTicker}
 Güncel Fiyat: ${parsedPrice} TL
 Konsensüs Beklentileri:
 <USER_SUPPLIED_DATA>${consensus}</USER_SUPPLIED_DATA>
 Sektör/Rakip Çarpanları:
 <USER_SUPPLIED_DATA>${peerMultiples}</USER_SUPPLIED_DATA>
-
+${detPromptInjection}
 Ekteki PDF dokümanlarını (Finansal Tablolar, Dipnotlar, Faaliyet Raporları ve Sunumlar) kullanarak analizi gerçekleştir ve nihai değerleme raporunu oluştur.`;
 
     const pdfHash = contentHasher.digest('hex').slice(0, 16);
-    const metaHash = computeContentHash(`${consensus}|${peerMultiples}`);
+    const metaHash = computeContentHash(`${consensus}|${peerMultiples}|${detResult?.valuation?.fair_value ?? ''}`);
     const cacheKey = `analyze_pdf_v2_${cleanTicker}_${parsedPrice}_${pdfHash}_${metaHash}`;
 
     const response = await generateWithRateLimitAndBackoff({
@@ -234,7 +289,28 @@ Ekteki PDF dokümanlarını (Finansal Tablolar, Dipnotlar, Faaliyet Raporları v
       cacheKey,
     });
 
-    return NextResponse.json({ report: response.text });
+    const finalReport = detResult?.valuation
+      ? syncReportTextWithValuation(
+          response.text || '',
+          detResult.valuation,
+          detResult.scoreResult,
+          detResult.drivers,
+          parsedPrice,
+          sanitizedExtracted
+        )
+      : response.text;
+
+    return NextResponse.json({
+      report: finalReport,
+      ...(detResult
+        ? {
+            valuation: detResult.valuation,
+            scoreResult: detResult.scoreResult,
+            optimization: detResult.optimization,
+            extractedData: sanitizedExtracted,
+          }
+        : {}),
+    });
   } catch (error: any) {
     console.error('PDF Analiz Hatası:', error);
     const status =
