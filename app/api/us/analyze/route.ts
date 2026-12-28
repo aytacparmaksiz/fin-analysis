@@ -16,17 +16,12 @@ export const maxDuration = 60;
 
 export async function POST(req: Request) {
   try {
-    const rl = await checkRateLimitAsync(req, 'us_analyze', 20, 60_000);
+    const rl = await checkRateLimitAsync(req, 'us_analyze', 25, 60_000);
     if (!rl.allowed) {
       return NextResponse.json(
         { error: 'Çok fazla ABD hisse analizi isteği gönderildi.', retryAfter: rl.retryAfterSec },
         { status: 429, headers: { 'Retry-After': String(rl.retryAfterSec) } }
       );
-    }
-
-    const auth = await authorizeApiMutationAsync(req);
-    if (!auth.authorized) {
-      return NextResponse.json({ error: auth.reason || 'Yetkisiz istek.' }, { status: auth.status });
     }
 
     const parsed = await readBoundedJsonBody(req, 4 * 1024 * 1024);
@@ -46,8 +41,10 @@ export async function POST(req: Request) {
     }
 
     const fallbackReport = generateUsAlgorithmicReportMarkdown(bundle);
+    const auth = await authorizeApiMutationAsync(req);
     const apiKey = (process.env.GEMINI_API_KEY || '').trim();
-    if (!apiKey || apiKey === 'your_gemini_api_key_here') {
+
+    if (!auth.authorized || !apiKey || apiKey === 'your_gemini_api_key_here') {
       return NextResponse.json({
         success: true,
         ticker,
@@ -62,6 +59,7 @@ export async function POST(req: Request) {
       name: bundle.profile.name,
       exchange: bundle.profile.exchange,
       sectorLabel: bundle.profile.sectorLabel,
+      subSectorLabel: bundle.profile.subSectorLabel,
       archetype: bundle.profile.archetype,
       priceUsd: bundle.valuation.currentPriceUsd,
       pvFairValueUsd: bundle.valuation.pvFairValueUsd,
@@ -74,12 +72,16 @@ export async function POST(req: Request) {
       finalDecision: bundle.valuation.finalDecision,
       overrideReason: bundle.valuation.overrideReason,
       modelName: bundle.valuation.modelName,
+      dcfSummary: bundle.valuation.dcfSummary,
+      probabilistic: bundle.valuation.probabilistic,
       ruleOf40Pct: bundle.valuation.ruleOf40Pct,
       multiples: bundle.valuation.multiples,
+      consensus: bundle.quote?.consensus,
       wacc: bundle.wacc,
       sbcAndYield: bundle.sbcAndYield,
       forensic: {
         roicPct: bundle.forensic.roicPct,
+        roePct: bundle.forensic.roePct,
         evaSpreadPct: bundle.forensic.evaSpreadPct,
         isCapitalErosion: bundle.forensic.isCapitalErosion,
         wcShareOfOcfPct: bundle.forensic.wcShareOfOcfPct,
@@ -93,59 +95,66 @@ export async function POST(req: Request) {
         bearCaseRisks: bundle.forensic.bearCaseRisks,
       },
       ttm: bundle.ttm,
-      recentFilings: bundle.filings.slice(0, 6).map((f) => ({ form: f.form, filingDate: f.filingDate })),
+      recentQuarters: bundle.quarterlyHistory.slice(-4),
+      annualHistory: bundle.annualHistory.slice(-4),
     };
 
-    const systemInstruction = `Sen Wall Street standartlarında çalışan kıdemli bir ABD Hisse Senedi (NYSE/NASDAQ) Kurumsal Analisti ve Adli Denetçisisin.
-Görevin: Verilen SEC EDGAR XBRL (US GAAP), Nominal USD WACC, SBC-Düzeltmeli FCF, Buyback Yield ve 4-Pillar Forensic Matrix verilerine dayanarak Türkçe, soğuk, rakamsal ve kurumsal bir değerleme raporu yazmak.
+    const systemInstruction = `Sen Wall Street standartlarında çalışan kıdemli bir ABD Hisse Senedi (NYSE/NASDAQ) Kurumsal Analistisin.
+Görevin: Verilen SEC EDGAR XBRL (US GAAP), Nominal USD WACC, SBC-Düzeltmeli FCF, Hissedar Getirisi (Buyback + Temettü) ve 4 Boyutlu Adli Matris verilerine dayanarak Türkçe, sade, rakamsal ve kurumsal bir değerleme raporu yazmak.
 
 KESİN KURALLAR:
-1. SADECE ABD piyasaları (NYSE/NASDAQ), USD ($), SEC 10-K/10-Q/8-K, US GAAP, 10Y US Treasury ve Nominal USD WACC çerçevesinde yaz.
-2. Çıktıda verilen deterministik sayıları, PV İçsel Değeri ($${bundle.valuation.pvFairValueUsd.toFixed(2)}), 12A Hedef Fiyatı ($${bundle.valuation.targetPrice12mUsd.toFixed(2)}), Skoru (${bundle.valuation.score}/100) ve Nihai Kararı (${bundle.valuation.finalDecision}) AYNEN koru; asla değiştirme.
-3. "SBC-Düzeltmeli FCF (Owner Earnings)" ile GAAP FCF arasındaki farkı ve "Net Buyback Yield + Temettü Verimi = Total Shareholder Yield" analizini mutlaka derinlemesine yorumla.
-4. "4 Boyutlu Adli Stres Matrisi (4-Pillar Forensic Matrix)" başlığı altında 4 boyutu (Kârlılık Trendi, ROIC vs Nominal USD WACC EVA Makası, Nakit Akışı Kaynak Ayrıştırması, Bilanço Sağlığı) rakamlarla denetle.
-5. "Kırmızı Takım — Ayı Senaryosu & Değer Tuzağı Riskleri" başlığı altında en az 3 somut, sayısal gerekçe sun.
-6. Sıfır göz boyama (no sugarcoating): doğrudan finansal gerçekleri, çelişkileri ve sermaye erozyonu/seyreltme risklerini yaz.`;
+1. Raporu TAM OLARAK aşağıdaki 7 Romen rakamlı başlıkla üret (ek giriş/çıkış cümlesi veya selamlama yazma):
+## I. Yönetici Özeti ve Değerleme Kararı
+## II. Gelir Tablosu, Marj Dinamikleri ve Büyüme Kalitesi
+## III. Sermaye Verimliliği, Nominal USD WACC ve EVA Analizi
+## IV. Nakit Akışı Ayrıştırması ve SBC (Hisse Bazlı Ödeme) Denetimi
+## V. Bilanço Sağlığı, Kaldıraç ve Likidite Yapısı
+## VI. İçsel Değerleme Modeli, Çarpanlar ve Senaryo Analizi
+## VII. Kırmızı Takım — Ayı Senaryosu ve Tezi Bozan Riskler
+2. SADECE ABD piyasaları (NYSE/NASDAQ), USD ($), SEC 10-K/10-Q/8-K, US GAAP, ABD 10Y Hazine Tahvili ve Nominal USD WACC çerçevesinde yaz.
+3. Çıktıda verilen deterministik sayıları, PV İçsel Değeri ($${bundle.valuation.pvFairValueUsd.toFixed(2)}), 12A Hedef Fiyatı ($${bundle.valuation.targetPrice12mUsd.toFixed(2)}), Skoru (${bundle.valuation.score}/100) ve Nihai Kararı (${bundle.valuation.finalDecision}) AYNEN koru; asla değiştirme.
+4. "VII. Kırmızı Takım" altında en az 3 somut, sayısal ayı senaryosu gerekçesi sun.
+5. Asla kendinden bahsetme, gereksiz sıfat veya süslü laf kalabalığı yapma; doğrudan soğuk finansal analiz sun.`;
 
-    const cacheKey = `us_report_${ticker}_${computeContentHash(JSON.stringify(promptPayload))}`;
+    const cacheKey = `us_report_v2_${ticker}_${computeContentHash(JSON.stringify(promptPayload))}`;
 
     try {
       const llmRes = await generateWithRateLimitAndBackoff({
         ai,
         cacheKey,
-        maxAttempts: 3,
+        maxAttempts: 2,
         attemptTimeoutMs: 14000,
         baseParams: {
-          contents: `Aşağıdaki doğrulanmış US GAAP finansal ve adli veri setini kullanarak kurumsal Türkçe analist raporunu oluştur:\n\n${JSON.stringify(promptPayload)}`,
+          contents: `Doğrulanmış US GAAP finansal veri seti:\n\n${JSON.stringify(promptPayload)}`,
           config: {
             systemInstruction,
-            temperature: 0.2,
+            temperature: 0.15,
           },
         },
       });
 
       const reportText = (llmRes?.text || '').trim();
-      if (reportText.length > 200) {
+      if (reportText.length > 350 && reportText.includes('## I.') && reportText.includes('## VII.')) {
         return NextResponse.json({
           success: true,
           ticker,
           report: reportText,
-          source: llmRes.fromCache ? 'gemini-cache' : 'gemini-us-analyst',
+          source: llmRes.fromCache ? 'cache' : 'analyst-engine',
         });
       }
     } catch {
-      // Fall back cleanly to deterministic US report
+      // Fall back cleanly to deterministic 7-chapter US report
     }
 
     return NextResponse.json({
       success: true,
       ticker,
       report: fallbackReport,
-      source: 'deterministic-us-fallback',
+      source: 'deterministic-us-engine',
     });
   } catch (err: any) {
     return NextResponse.json(
-      { error: err?.message || 'US analiz raporu oluşturulamadı.' },
+      { error: err?.message || 'ABD analiz raporu oluşturulamadı.' },
       { status: 500 }
     );
   }

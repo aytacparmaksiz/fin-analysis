@@ -23,9 +23,11 @@ export async function fetchUsMacroSnapshot(): Promise<UsMacroSnapshot> {
     terminalGrowthCapPct,
     sp500: indices.sp500,
     nasdaq100: indices.nasdaq100,
+    dowJones: indices.dowJones,
+    russell2000: indices.russell2000,
     tenYearYield: indices.tenYearYield,
     vix: indices.vix,
-    source: indices.tenYearYield ? 'Yahoo Finance (^TNX / ^GSPC / ^NDX / ^VIX)' : 'US Macro Baseline',
+    source: indices.tenYearYield ? 'Yahoo Finance (^TNX / ^GSPC / ^NDX / ^DJI / ^VIX)' : 'US Macro Baseline',
     fetchedAt: new Date().toISOString(),
   };
 }

@@ -7,7 +7,7 @@ export type UsSectorArchetype =
   | 'US_ENERGY_UTIL';
 
 export interface UsFinancialPeriod {
-  period: string; // e.g., 'FY2025', '2026Q1', 'TTM'
+  period: string; // e.g., 'FY2026', '2027Q3', 'TTM'
   periodType: 'FY' | 'Q' | 'TTM';
   fiscalYear: number;
   fiscalQuarter: number | null;
@@ -18,6 +18,8 @@ export interface UsFinancialPeriod {
   revenue: number | null;
   cost_of_revenue: number | null;
   gross_profit: number | null;
+  rd_expense?: number | null;
+  sga_expense?: number | null;
   operating_income: number | null;
   pretax_income: number | null;
   income_tax_expense: number | null;
@@ -29,6 +31,8 @@ export interface UsFinancialPeriod {
   eps_diluted: number | null;
   // Cash Flow Statement (USD)
   operating_cash_flow: number | null;
+  investing_cash_flow?: number | null;
+  financing_cash_flow?: number | null;
   capex: number | null;
   sbc: number | null;
   fcf_gaap: number | null;
@@ -40,9 +44,17 @@ export interface UsFinancialPeriod {
   // Balance Sheet (USD)
   cash_and_equivalents: number | null;
   short_term_investments: number | null;
+  long_term_investments?: number | null;
+  total_cash_and_investments?: number | null;
+  accounts_receivable?: number | null;
+  inventory?: number | null;
+  ppe_net?: number | null;
+  accounts_payable?: number | null;
+  deferred_revenue?: number | null;
   short_term_debt: number | null;
   long_term_debt: number | null;
   total_debt: number | null;
+  net_debt?: number | null;
   total_assets: number | null;
   total_liabilities: number | null;
   total_equity: number | null;
@@ -62,6 +74,7 @@ export interface UsIndexQuote {
   name: string;
   price: number;
   changePct: number | null;
+  decimals?: number;
 }
 
 export interface UsMacroSnapshot {
@@ -70,6 +83,8 @@ export interface UsMacroSnapshot {
   terminalGrowthCapPct: number; // Nominal US GDP terminal cap (%)
   sp500: UsIndexQuote | null;
   nasdaq100: UsIndexQuote | null;
+  dowJones?: UsIndexQuote | null;
+  russell2000?: UsIndexQuote | null;
   tenYearYield: UsIndexQuote | null;
   vix: UsIndexQuote | null;
   source: string;
@@ -95,6 +110,7 @@ export interface UsWaccBreakdown {
   preTaxCostOfDebtPct: number;
   afterTaxCostOfDebtPct: number;
   waccPct: number;
+  isCostOfEquityModel?: boolean;
 }
 
 export interface UsSbcAndYieldAudit {
@@ -127,6 +143,7 @@ export interface UsForensicPillar {
 export interface UsForensic4PillarAudit {
   pillars: UsForensicPillar[];
   roicPct: number | null;
+  roePct?: number | null;
   evaSpreadPct: number | null;
   isCapitalErosion: boolean;
   wcShareOfOcfPct: number | null;
@@ -157,12 +174,49 @@ export interface UsSensitivityMatrix {
   cells: UsSensitivityCell[][];
 }
 
+export interface UsDcfSummary {
+  horizonYears: number;
+  explicitGrowthStartPct: number;
+  explicitGrowthEndPct: number;
+  terminalGrowthPct: number;
+  waccPct: number;
+  steadyRoicPct: number;
+  baseOwnerFcfUsd: number;
+  normalizedOwnerFcfUsd: number;
+  isCapexCycleNormalized: boolean;
+  dcfFairValuePerShareUsd: number | null;
+  relativeFairValuePerShareUsd: number | null;
+}
+
+export interface UsProbabilisticEdge {
+  pBear: number;
+  pBase: number;
+  pBull: number;
+  expectedValueUsd: number;
+  expectedReturnPct: number;
+  asymmetryRatio: number;
+  edgeStatus: 'STRONG_POSITIVE_EDGE' | 'MODERATE_EDGE' | 'NEUTRAL_EDGE' | 'NEGATIVE_EXPECTANCY';
+  edgeLabel: string;
+  halfKellyWeightPct: number;
+}
+
+export interface UsDuPontBreakdown {
+  roePct: number | null;
+  netProfitMarginPct: number | null;
+  assetTurnover: number | null;
+  equityMultiplier: number | null;
+  taxBurden: number | null;
+  interestBurden: number | null;
+  ebitMarginPct: number | null;
+}
+
 export interface UsValuationResult {
   archetype: UsSectorArchetype;
   modelName: string;
   formulaDisplay: string;
   currentPriceUsd: number;
   marketCapUsd: number;
+  sharesUsed?: number;
   pvFairValueUsd: number;
   targetPrice12mUsd: number;
   bearPriceUsd: number;
@@ -175,18 +229,68 @@ export interface UsValuationResult {
   overrideApplied: boolean;
   overrideReason: string | null;
   ruleOf40Pct: number | null;
+  dcfSummary?: UsDcfSummary | null;
+  probabilistic?: UsProbabilisticEdge;
+  duPont?: UsDuPontBreakdown;
   multiples: {
     peTtm: number | null;
     forwardPe: number | null;
     evToEbitda: number | null;
     evToSales: number | null;
     pb: number | null;
+    pToTbv?: number | null;
     pToFfo: number | null;
     sbcAdjFcfYieldPct: number | null;
     benchmarkEvToEbitda: number;
     benchmarkPe: number;
+    benchmarkPb?: number;
+    benchmarkPFfo?: number;
   };
   sensitivityMatrix: UsSensitivityMatrix;
+}
+
+export interface UsSnowflakeCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface UsSnowflakeAxis {
+  score: number; // 0..6
+  maxScore: 6;
+  label: string;
+  checks: UsSnowflakeCheck[];
+}
+
+export interface UsSnowflakeResult {
+  totalScore: number; // 0..30
+  axes: {
+    value: UsSnowflakeAxis;
+    future: UsSnowflakeAxis;
+    past: UsSnowflakeAxis;
+    health: UsSnowflakeAxis;
+    dividend: UsSnowflakeAxis;
+  };
+}
+
+export interface UsThesisCriterion {
+  id: string;
+  category: string;
+  threshold: string;
+  period: string;
+  text: string;
+  status?: 'ok' | 'breached';
+  actualLabel?: string;
+}
+
+export interface UsInvestmentThesis {
+  verdictTitle: string;
+  executiveSummary: string;
+  strengths: string[];
+  bearCaseRisks: string[];
+  catalysts: UsThesisCriterion[];
+  thesisBreakers: UsThesisCriterion[];
 }
 
 export interface SecFilingItem {
@@ -207,9 +311,47 @@ export interface UsCompanyProfile {
   sic: string;
   sicDescription: string;
   sectorLabel: string;
+  subSectorLabel?: string;
   archetype: UsSectorArchetype;
   fiscalYearEnd: string;
+  reportingCurrency?: string;
   website?: string;
+}
+
+export interface UsStockSplitEvent {
+  date: string; // YYYY-MM-DD
+  numerator: number;
+  denominator: number;
+  ratio: number;
+}
+
+export interface UsDividendEvent {
+  date: string; // YYYY-MM-DD
+  year: number;
+  amount: number;
+}
+
+export interface UsPricePoint {
+  date: string; // YYYY-MM-DD or HH:mm
+  price: number;
+}
+
+export interface UsConsensusSnapshot {
+  targetAvg: number | null;
+  targetMedian: number | null;
+  targetHigh: number | null;
+  targetLow: number | null;
+  recommendationMark: number | null;
+  recommendationLabel: string;
+}
+
+export interface UsPerformanceHorizons {
+  w1: number | null;
+  m1: number | null;
+  m3: number | null;
+  m6: number | null;
+  ytd: number | null;
+  y1: number | null;
 }
 
 export interface UsYahooQuoteData {
@@ -217,13 +359,27 @@ export interface UsYahooQuoteData {
   priceUsd: number;
   previousCloseUsd: number | null;
   changePct: number | null;
+  dayHigh?: number | null;
+  dayLow?: number | null;
   fiftyTwoWeekHigh: number | null;
   fiftyTwoWeekLow: number | null;
   marketCapUsd: number | null;
+  sharesOutstanding?: number | null;
   trailingDividendPerShareUsd: number | null;
+  dividendYieldPct?: number | null;
   beta: number | null;
+  peTtmMarket?: number | null;
+  evEbitdaMarket?: number | null;
+  pbMarket?: number | null;
   forwardPe: number | null;
+  epsTtmMarket?: number | null;
+  epsForwardNextFy?: number | null;
   analystTargetPriceUsd: number | null;
+  consensus?: UsConsensusSnapshot | null;
+  perf?: UsPerformanceHorizons | null;
+  splits?: UsStockSplitEvent[];
+  dividendHistory?: UsDividendEvent[];
+  monthlyPrices?: UsPricePoint[];
   currency: string;
   exchangeName: string;
   fetchedAt: string;
@@ -240,8 +396,67 @@ export interface UsTickerBundle {
   sbcAndYield: UsSbcAndYieldAudit;
   forensic: UsForensic4PillarAudit;
   valuation: UsValuationResult;
+  snowflake?: UsSnowflakeResult;
+  thesis?: UsInvestmentThesis;
   filings: SecFilingItem[];
   fetchedAt: string;
+}
+
+export type UsCockpitChartRange = '1G' | '1H' | '1A' | '1Y';
+
+export interface UsCockpitStockSummary {
+  ticker: string;
+  name: string;
+  exchange: string;
+  sector: string;
+  price: number;
+  changePct: number;
+  marketCapUsd: number | null;
+  pe: number | null;
+  pb: number | null;
+  evEbitda: number | null;
+  perf: UsPerformanceHorizons;
+}
+
+export interface UsCockpitSectorPerf {
+  sector: string;
+  avgChangePct: number;
+  stockCount: number;
+  leaderTicker: string;
+  leaderChangePct: number;
+}
+
+export interface UsCockpitOverview {
+  updatedAt: string;
+  macro: UsMacroSnapshot;
+  indices: UsIndexQuote[];
+  allTickers: Array<{ ticker: string; name: string; sector: string; price: number; changePct: number }>;
+  quotesMap: Record<string, UsCockpitStockSummary>;
+  topGainers: UsCockpitStockSummary[];
+  topLosers: UsCockpitStockSummary[];
+  topSectors: UsCockpitSectorPerf[];
+}
+
+export interface UsCockpitCardData {
+  ticker: string;
+  name: string;
+  exchange: string;
+  sector: string;
+  range: UsCockpitChartRange;
+  price: number;
+  prevClose: number | null;
+  changePct: number | null;
+  dayHigh: number | null;
+  dayLow: number | null;
+  points: Array<{ t: string; v: number }>;
+  multiples: {
+    pe: number | null;
+    pb: number | null;
+    evEbitda: number | null;
+    marketCapUsd: number | null;
+  };
+  perf: UsPerformanceHorizons;
+  updatedAt: string;
 }
 
 export interface UsSavedReport {
