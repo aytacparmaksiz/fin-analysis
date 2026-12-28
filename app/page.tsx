@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 
 import LoginModal, { type UserSession } from './components/login-modal';
+import MarketSwitcher from './components/market-switcher';
 import { DeleteReportModal, UiToastBanner } from './components/terminal-dialogs';
 import SpotlightSearch from './components/spotlight-search';
 import MarketCockpit from './components/market-cockpit';
@@ -1415,7 +1416,31 @@ export default function ValuationTerminal({
   const [isLoginModalOpen, setIsLoginModalOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [isNotificationOpen, setIsNotificationOpen] = useState(false);
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>([]);
   const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('fv_read_notifications_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          setReadNotificationIds(parsed.filter((x): x is string => typeof x === 'string'));
+        }
+      }
+    } catch {}
+  }, []);
+
+  const markNotificationsAsRead = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    setReadNotificationIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...ids])).slice(-200);
+      try {
+        localStorage.setItem('fv_read_notifications_v1', JSON.stringify(merged));
+      } catch {}
+      return merged;
+    });
+  }, []);
 
   // Görünüm Modları (Varsayılan olarak 'list' - Tablo görünümü)
   const [discoverViewMode, setDiscoverViewMode] = useState<'cards' | 'list' | 'compact'>('list');
@@ -5358,22 +5383,20 @@ export default function ValuationTerminal({
             </nav>
           </div>
 
-          {/* Sağ: Arama Hapı (Ctrl K) + Bildirim + Tema + Kullanıcı Avatar / Giriş */}
+          {/* Sağ: Piyasa Geçişi + Arama Hapı (Ctrl K) + Bildirim + Tema + Kullanıcı Avatar / Giriş */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <MarketSwitcher activeMarket="TR" />
             {/* Spotlight Arama Butonu */}
             <button
               type="button"
               onClick={() => setIsSpotlightOpen(true)}
-              className="flex items-center justify-between gap-1.5 sm:gap-2 bg-[#181b20] hover:bg-[#1f242c] border border-[#2b313d] hover:border-slate-500 py-1.5 px-2.5 sm:px-3 rounded-full text-xs text-slate-400 transition cursor-pointer w-28 sm:w-48 group"
-              title="Hızlı Şirket Arama (Ctrl+K)"
+              className="flex items-center gap-2 bg-[#181b20] hover:bg-[#1f242c] border border-[#2b313d] hover:border-slate-500 py-1.5 px-2.5 sm:px-3 rounded-full text-xs text-slate-400 transition cursor-pointer w-28 sm:w-44 group"
+              title="Hızlı Şirket Arama"
             >
               <span className="flex items-center gap-2 min-w-0">
                 <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-400 transition shrink-0" />
                 <span className="text-slate-400 group-hover:text-slate-200 transition truncate">Hisse Ara...</span>
               </span>
-              <kbd className="hidden sm:inline-block text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#12151b] border border-[#2e3440] text-slate-400 shrink-0">
-                Ctrl K
-              </kbd>
             </button>
 
             {/* Bildirim Çanı (Canlı KAP & Portföy Bildirim Merkezi) */}
@@ -5395,14 +5418,18 @@ export default function ValuationTerminal({
                   return bImp - aImp;
                 })
                 .slice(0, 6);
-              const alertCount = scoredBell.filter(n => portfolioSet.has(n.ticker) || favoriteSet.has(n.ticker) || n.impact === 'NEGATIVE').length;
-              const hasNegBell = scoredBell.some(n => n.impact === 'NEGATIVE');
+              const unreadAlerts = scoredBell.filter(
+                n => !readNotificationIds.includes(n.id) && (portfolioSet.has(n.ticker) || favoriteSet.has(n.ticker) || n.impact === 'NEGATIVE')
+              );
+              const alertCount = unreadAlerts.length;
+              const hasNegBell = unreadAlerts.some(n => n.impact === 'NEGATIVE');
 
               return (
                 <div className="relative">
                   <button
                     type="button"
                     onClick={() => {
+                      markNotificationsAsRead(scoredBell.map(n => n.id));
                       setIsNotificationOpen(prev => !prev);
                       setIsUserMenuOpen(false);
                     }}
@@ -5410,14 +5437,12 @@ export default function ValuationTerminal({
                     title="Canlı KAP & Portföy Bildirimleri"
                   >
                     <Bell className="w-4 h-4" />
-                    {alertCount > 0 ? (
+                    {alertCount > 0 && (
                       <span className={`absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-mono font-black flex items-center justify-center ring-2 ring-[#111418] ${
                         hasNegBell ? 'bg-rose-500 text-white' : 'bg-emerald-500 text-slate-950'
                       }`}>
                         {alertCount > 9 ? '9+' : alertCount}
                       </span>
-                    ) : (
-                      <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#111418]" />
                     )}
                   </button>
 
