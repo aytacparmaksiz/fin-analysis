@@ -977,8 +977,8 @@ export default function UsCockpit({
                   onClick={() => setScreenerDecision(d)}
                   className={`px-2.5 py-1 rounded-md font-semibold transition cursor-pointer ${
                     screenerDecision === d
-                      ? 'bg-[#212838] text-white'
-                      : 'text-slate-400 hover:text-white'
+                      ? 'bg-[#242b3a] text-[#f5c242] border border-[#f5c242]/35'
+                      : 'text-slate-400 hover:text-white border border-transparent'
                   }`}
                 >
                   {d === 'ALL' ? 'Tümü' : d}
@@ -1005,6 +1005,37 @@ export default function UsCockpit({
           ))}
         </div>
 
+        {(() => {
+          const alCount = filtered.filter((r) => r.decision === 'AL').length;
+          const notrAlmaCount = filtered.filter((r) => r.decision !== 'AL').length;
+          const avgScore =
+            filtered.length > 0
+              ? Math.round(filtered.reduce((acc, r) => acc + r.score, 0) / filtered.length)
+              : 0;
+          return (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="bg-[#161a23] border border-[#2a3140] rounded-xl p-3.5">
+                <div className="text-xs text-slate-400">Toplam Analiz</div>
+                <div className="text-lg font-mono font-black text-white mt-0.5">{filtered.length}</div>
+              </div>
+              <div className="bg-[#161a23] border border-[#2a3140] rounded-xl p-3.5">
+                <div className="text-xs text-slate-400">AL Sayısı</div>
+                <div className="text-lg font-mono font-black text-emerald-400 mt-0.5">{alCount}</div>
+              </div>
+              <div className="bg-[#161a23] border border-[#2a3140] rounded-xl p-3.5">
+                <div className="text-xs text-slate-400">NÖTR / ALMA</div>
+                <div className="text-lg font-mono font-black text-amber-300 mt-0.5">{notrAlmaCount}</div>
+              </div>
+              <div className="bg-[#161a23] border border-[#2a3140] rounded-xl p-3.5">
+                <div className="text-xs text-slate-400">Ortalama Skor</div>
+                <div className="text-lg font-mono font-black text-[#f5c242] mt-0.5">
+                  {avgScore}/100
+                </div>
+              </div>
+            </div>
+          );
+        })()}
+
         {sorted.length === 0 ? (
           <div className="rounded-2xl bg-[#131720] border border-[#232936] p-8 text-center space-y-2">
             <div className="text-sm font-bold text-slate-200">Eşleşen kayıtlı ABD analizi bulunamadı</div>
@@ -1017,7 +1048,7 @@ export default function UsCockpit({
             <table className="w-full text-xs font-mono border-collapse min-w-[780px]">
               <thead>
                 <tr className="border-b border-[#222834] text-slate-400 bg-[#141821]">
-                  <th className="p-3 text-left">
+                  <th className="p-3 text-left sticky left-0 z-10 bg-[#141821]">
                     <button
                       type="button"
                       onClick={() => toggleSort('ticker')}
@@ -1097,7 +1128,7 @@ export default function UsCockpit({
                       onClick={() => onOpenSavedReport(rep)}
                       className="hover:bg-[#161b24] transition cursor-pointer"
                     >
-                      <td className="p-3">
+                      <td className="p-3 sticky left-0 z-[5] bg-[#111419]">
                         <div className="flex items-center gap-2.5">
                           <span
                             className={`w-6 h-6 rounded border text-xs font-bold flex items-center justify-center shrink-0 ${getMonogramCls(
@@ -1122,7 +1153,12 @@ export default function UsCockpit({
                         ${rep.priceUsd.toFixed(2)}
                       </td>
                       <td className="p-3 text-right font-bold text-[#f5c242]">
-                        ${rep.targetPrice12mUsd.toFixed(2)}
+                        <div>${rep.targetPrice12mUsd.toFixed(2)}</div>
+                        {rep.bundle?.valuation?.pvFairValueUsd > 0 && (
+                          <div className="text-[11px] font-normal text-emerald-400/90">
+                            PV: ${rep.bundle.valuation.pvFairValueUsd.toFixed(2)}
+                          </div>
+                        )}
                       </td>
                       <td
                         className={`p-3 text-right font-bold ${

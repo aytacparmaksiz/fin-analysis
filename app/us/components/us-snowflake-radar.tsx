@@ -283,6 +283,7 @@ export default function UsSnowflakeRadar({
                 className="cursor-pointer font-sans font-bold"
                 style={{
                   fontSize: '10.5px',
+                  fontFamily: 'var(--font-ibm-plex-sans), "IBM Plex Sans", sans-serif',
                   fill: isHovered ? '#ffffff' : '#94a3b8',
                   letterSpacing: '0.03em',
                 }}
@@ -294,7 +295,7 @@ export default function UsSnowflakeRadar({
       </svg>
 
       {hoveredKey && axes?.[hoveredKey] && (
-        <div className="mt-1 px-2.5 py-1.5 rounded-lg bg-[#161a23] border border-[#2d3546] text-[11px] text-slate-200 text-center shadow-lg">
+        <div className="pointer-events-none absolute bottom-0.5 left-1/2 -translate-x-1/2 z-20 whitespace-nowrap px-2.5 py-1 rounded-lg bg-[#161a23]/95 border border-[#323a4b] text-[11px] text-slate-200 text-center shadow-lg">
           <span className="font-bold text-white">{axes[hoveredKey].label}:</span>{' '}
           <span className="font-mono font-bold text-[#f5c242]">
             {axes[hoveredKey].score}/6

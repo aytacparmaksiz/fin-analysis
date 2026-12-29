@@ -178,6 +178,59 @@ function extractChildrenText(node: React.ReactNode): string {
   return '';
 }
 
+function enrichUsReportText(text: string, keyPrefix: string): React.ReactNode {
+  const tokenRe = /([+-]?\$[\d.,]+(?:[BMTK])?|[+-]?%\s*[+-]?\d+(?:[.,]\d+)?|\b\d+(?:\.\d+)?x\b)/gi;
+  const parts = text.split(tokenRe);
+  if (parts.length <= 1) return text;
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    if (/^[+-]?\$[\d.,]+(?:[BMTK])?$/i.test(part)) {
+      return (
+        <span key={`${keyPrefix}-usd-${idx}`} className="text-[#f5c242] font-mono font-semibold">
+          {part}
+        </span>
+      );
+    }
+    if (/^[+-]?%\s*[+-]?\d+(?:[.,]\d+)?$/.test(part)) {
+      const isNeg = /^-|%\s*-/.test(part);
+      return (
+        <span
+          key={`${keyPrefix}-pct-${idx}`}
+          className={`font-mono font-semibold ${isNeg ? 'text-rose-400' : 'text-emerald-400'}`}
+        >
+          {part}
+        </span>
+      );
+    }
+    if (/^\d+(?:\.\d+)?x$/i.test(part)) {
+      return (
+        <span key={`${keyPrefix}-mul-${idx}`} className="text-sky-300 font-mono font-semibold">
+          {part}
+        </span>
+      );
+    }
+    return part;
+  });
+}
+
+function enrichUsReportNode(node: React.ReactNode, keyPrefix: string): React.ReactNode {
+  if (typeof node === 'string') return enrichUsReportText(node, keyPrefix);
+  if (Array.isArray(node)) {
+    return node.map((child, idx) => enrichUsReportNode(child, `${keyPrefix}-${idx}`));
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    const tag = typeof node.type === 'string' ? node.type : '';
+    if (tag === 'code' || tag === 'pre' || tag === 'a') return node;
+    if (node.props && node.props.children !== undefined) {
+      return React.cloneElement(node, {
+        ...node.props,
+        children: enrichUsReportNode(node.props.children, `${keyPrefix}-el`),
+      });
+    }
+  }
+  return node;
+}
+
 function parseMarkdownChapters(md: string): ParsedChapter[] {
   if (!md) return [];
   const regex = /^##\s+([IVX]+)\.\s+(.+)$/gm;
@@ -793,11 +846,22 @@ export default function UsAnalysisView({
 
                   <div>
                     <div className="text-xs text-slate-400 uppercase font-semibold">
+                      Adil Değer (PV)
+                    </div>
+                    <div className="text-2xl sm:text-3xl font-black font-mono text-emerald-400 mt-0.5 whitespace-nowrap">
+                      ${valuation.pvFairValueUsd.toFixed(2)}
+                    </div>
+                    <div className="text-[11px] font-mono text-slate-500">Bugünkü değer (t=0)</div>
+                  </div>
+
+                  <div>
+                    <div className="text-xs text-slate-400 uppercase font-semibold">
                       12A Hedef Fiyat
                     </div>
                     <div className="text-2xl sm:text-3xl font-black font-mono text-[#f5c242] mt-0.5 whitespace-nowrap">
                       ${valuation.targetPrice12mUsd.toFixed(2)}
                     </div>
+                    <div className="text-[11px] font-mono text-slate-500">12 ay projeksiyon</div>
                   </div>
 
                   <div className="flex flex-col items-start sm:items-end gap-1.5">
@@ -1602,8 +1666,10 @@ export default function UsAnalysisView({
                   <button
                     type="button"
                     onClick={() => setTablePeriodMode('annual')}
-                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                      tablePeriodMode === 'annual' ? 'bg-[#252c3b] text-white' : 'text-slate-400 hover:text-white'
+                    className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                      tablePeriodMode === 'annual'
+                        ? 'bg-[#242b3a] text-[#f5c242] border border-[#f5c242]/35'
+                        : 'text-slate-400 hover:text-white border border-transparent'
                     }`}
                   >
                     Yıllık (10-K)
@@ -1611,8 +1677,10 @@ export default function UsAnalysisView({
                   <button
                     type="button"
                     onClick={() => setTablePeriodMode('quarterly')}
-                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
-                      tablePeriodMode === 'quarterly' ? 'bg-[#252c3b] text-white' : 'text-slate-400 hover:text-white'
+                    className={`px-2.5 py-1 rounded-md transition cursor-pointer ${
+                      tablePeriodMode === 'quarterly'
+                        ? 'bg-[#242b3a] text-[#f5c242] border border-[#f5c242]/35'
+                        : 'text-slate-400 hover:text-white border border-transparent'
                     }`}
                   >
                     Çeyreklik (10-Q)
@@ -1659,7 +1727,9 @@ export default function UsAnalysisView({
                 <table className="w-full text-xs font-mono border-collapse min-w-[680px]">
                   <thead>
                     <tr className="border-b border-[#252b38] bg-[#131720] text-slate-400">
-                      <th className="p-3 text-left font-sans font-semibold">Kalem (USD)</th>
+                      <th className="p-3 text-left font-sans font-semibold sticky left-0 z-10 bg-[#131720]">
+                        Kalem (USD)
+                      </th>
                       {tableColumns.map((col, idx) => (
                         <th
                           key={`${col.period}-${idx}`}
@@ -1802,8 +1872,8 @@ export default function UsAnalysisView({
                                 }`}
                               >
                                 <td
-                                  className={`p-3 font-sans ${
-                                    row.bold ? 'font-bold text-white' : 'text-slate-300'
+                                  className={`p-3 font-sans sticky left-0 z-[5] ${
+                                    row.bold ? 'font-bold text-white bg-[#141923]' : 'text-slate-300 bg-[#161a23]'
                                   }`}
                                 >
                                   {row.label}
@@ -2309,7 +2379,7 @@ export default function UsAnalysisView({
                   {thesis.strengths.map((s, idx) => (
                     <li
                       key={idx}
-                      className="text-xs sm:text-[13.5px] text-slate-200 bg-[#11141c] border border-[#252b38] rounded-xl p-3.5 leading-relaxed flex items-start gap-2.5"
+                      className="font-sans text-sm text-slate-200 bg-[#1d222e] border border-[#323a4b] rounded-xl p-3.5 leading-[1.7] flex items-start gap-2.5"
                     >
                       <span className="font-mono font-bold text-emerald-400 shrink-0">+</span>
                       <span>{s}</span>
@@ -2334,7 +2404,7 @@ export default function UsAnalysisView({
                   {thesis.bearCaseRisks.map((r, idx) => (
                     <li
                       key={idx}
-                      className="text-xs sm:text-[13.5px] text-slate-200 bg-[#171116] border border-rose-500/20 rounded-xl p-3.5 leading-relaxed flex items-start gap-2.5"
+                      className="font-sans text-sm text-slate-200 bg-[#1e151a] border border-rose-500/25 rounded-xl p-3.5 leading-[1.7] flex items-start gap-2.5"
                     >
                       <span className="font-mono font-bold text-rose-400 shrink-0">0{idx + 1}</span>
                       <span>{r}</span>
@@ -2637,18 +2707,26 @@ export default function UsAnalysisView({
                               h3: ({ children, ...props }: any) => {
                                 const text = extractChildrenText(children);
                                 let badgeColor = 'text-[#f5c242] bg-[#f5c242]/10 border-[#f5c242]/30';
+                                let icon = '📌';
                                 if (/karar|tez|fırsat/i.test(text)) {
                                   badgeColor = 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
+                                  icon = '🎯';
                                 } else if (/katalizör/i.test(text)) {
                                   badgeColor = 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30';
+                                  icon = '⚡';
                                 } else if (/risk|kırmızı/i.test(text)) {
                                   badgeColor = 'text-rose-400 bg-rose-500/10 border-rose-500/30';
+                                  icon = '⚠️';
+                                } else if (/değerleme|fiyat|hedef|çarpan/i.test(text)) {
+                                  badgeColor = 'text-[#f5c242] bg-[#f5c242]/10 border-[#f5c242]/30';
+                                  icon = '💎';
                                 }
                                 return (
                                   <div className="mt-4 mb-2.5 pt-1">
                                     <div
                                       className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-sans font-bold ${badgeColor} shadow-sm`}
                                     >
+                                      <span>{icon}</span>
                                       <h3 className="m-0 font-sans text-xs sm:text-sm font-bold text-white" {...props}>
                                         {children}
                                       </h3>
@@ -2658,7 +2736,7 @@ export default function UsAnalysisView({
                               },
                               p: ({ children, ...props }: any) => (
                                 <p className="text-sm leading-[1.8] mb-3 text-slate-200 font-sans" {...props}>
-                                  {children}
+                                  {enrichUsReportNode(children, 'p')}
                                 </p>
                               ),
                               ul: ({ ...props }) => (
@@ -2673,7 +2751,7 @@ export default function UsAnalysisView({
                                   {...props}
                                 >
                                   <span className="w-1.5 h-1.5 rounded-full bg-[#f5c242]/85 mt-2.5 shrink-0" />
-                                  <div className="flex-1 min-w-0">{children}</div>
+                                  <div className="flex-1 min-w-0">{enrichUsReportNode(children, 'li')}</div>
                                 </li>
                               ),
                               strong: ({ children, ...props }: any) => {
@@ -2755,8 +2833,10 @@ export default function UsAnalysisView({
                               th: ({ ...props }: any) => (
                                 <th className="px-3.5 py-2.5 font-sans font-bold text-left" {...props} />
                               ),
-                              td: ({ ...props }: any) => (
-                                <td className="px-3.5 py-2.5 border-t border-[#1e2432] text-slate-200" {...props} />
+                              td: ({ children, ...props }: any) => (
+                                <td className="px-3.5 py-2.5 border-t border-[#1e2432] text-slate-200" {...props}>
+                                  {enrichUsReportNode(children, 'td')}
+                                </td>
                               ),
                             }}
                           >
