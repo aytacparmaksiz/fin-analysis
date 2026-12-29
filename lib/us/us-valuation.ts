@@ -35,6 +35,10 @@ function getLiquidCash(p: UsFinancialPeriod): number {
 
 function computeTenYearTwoStageDcfEquityValue(params: {
   baseFcf: number;
+  ownerNopat?: number;
+  currentRoicDec?: number;
+  steadyRoicDec?: number;
+  useRoicReinvestment?: boolean;
   growthStartDec: number;
   growthMidDec: number;
   waccDec: number;
@@ -44,6 +48,10 @@ function computeTenYearTwoStageDcfEquityValue(params: {
 }): number | null {
   const {
     baseFcf,
+    ownerNopat = 0,
+    currentRoicDec = 0.20,
+    steadyRoicDec = 0.15,
+    useRoicReinvestment = false,
     growthStartDec,
     growthMidDec,
     waccDec,
@@ -58,20 +66,31 @@ function computeTenYearTwoStageDcfEquityValue(params: {
 
   let pvExplicit = 0;
   let cf = baseFcf;
+  let nopat = ownerNopat > 0 ? ownerNopat : baseFcf * 1.15;
 
-  // Stage 1 (Years 1-5): High/Explicit Growth decaying gently from growthStartDec -> growthMidDec
-  for (let yr = 1; yr <= 5; yr++) {
-    const gYr = growthStartDec - ((growthStartDec - growthMidDec) * (yr - 1)) / 4;
-    cf = cf * (1 + gYr);
-    pvExplicit += cf / Math.pow(1 + waccDec, yr);
-  }
+  // Stage 1 (Years 1-5) + Stage 2 (Years 6-10)
+  for (let yr = 1; yr <= 10; yr++) {
+    const gYr =
+      yr <= 5
+        ? growthStartDec - ((growthStartDec - growthMidDec) * (yr - 1)) / 4
+        : growthMidDec - (growthMidDec - terminalGrowthDec) * ((yr - 5) / 5);
 
-  // Stage 2 (Years 6-10): Linear Fade from growthMidDec -> terminalGrowthDec
-  for (let yr = 6; yr <= 10; yr++) {
-    const fadeProgress = (yr - 5) / 5;
-    const gYr = growthMidDec - (growthMidDec - terminalGrowthDec) * fadeProgress;
-    cf = cf * (1 + gYr);
-    pvExplicit += cf / Math.pow(1 + waccDec, yr);
+    if (useRoicReinvestment && ownerNopat > 0) {
+      nopat = nopat * (1 + gYr);
+      const roicYr =
+        currentRoicDec - ((currentRoicDec - steadyRoicDec) * Math.min(1, (yr - 1) / 9));
+      const reinvRate = Math.min(0.60, Math.max(0.08, gYr / Math.max(0.06, roicYr)));
+      const roicCf = nopat * (1 - reinvRate);
+      // Year 1-2 blends smoothly with current baseFcf, Years 3-10 follow full ROIC reinvestment discipline
+      const roicWeight = yr === 1 ? 0.35 : yr === 2 ? 0.65 : 1.0;
+      cf = cf * (1 + gYr);
+      const effectiveCf = roicWeight * roicCf + (1 - roicWeight) * cf;
+      cf = effectiveCf;
+      pvExplicit += effectiveCf / Math.pow(1 + waccDec, yr);
+    } else {
+      cf = cf * (1 + gYr);
+      pvExplicit += cf / Math.pow(1 + waccDec, yr);
+    }
   }
 
   const terminalCf = cf * (1 + terminalGrowthDec);
@@ -360,69 +379,123 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
   let pvFairValueUsd = priceUsd;
   let dcfSummary: UsDcfSummary | null = null;
   let normalizedDcfBaseFcf = sbcAudit.fcfSbcAdjustedUsd ?? sbcAudit.fcfGaapUsd ?? 0;
+  let operatingNopatForMatrix = 0;
+  let operatingCurrentRoicDec = 0.20;
+  let operatingSteadyRoicDec = 0.15;
+  let useRoicReinvForMatrix = false;
 
   if (archetype === 'US_BANK') {
-    modelName = 'Artık Getiri (P/TBV) & Özsermaye Getirisi Modeli';
-    formulaDisplay = '70% Warranted P/TBV [(ROTE - g)/(Ke - g)] + 30% Kalibre F/K';
+    modelName = 'Through-the-Cycle Artık Getiri (P/TBV) & F/K Modeli';
+    formulaDisplay = '70% Warranted P/TBV [(TTC ROTE - g)/(Ke - g)] + 30% Kalibre F/K';
     const tbv = Math.max(
       1,
       ttm.tangible_book_value && ttm.tangible_book_value > 0
         ? ttm.tangible_book_value
         : ttm.total_equity ?? marketCapUsd * 0.6
     );
-    const rote = ttm.net_income && tbv > 0 ? Math.min(0.25, Math.max(0.03, ttm.net_income / tbv)) : 0.11;
+    const ttmRote = ttm.net_income && tbv > 0 ? Math.min(0.25, Math.max(0.03, ttm.net_income / tbv)) : 0.11;
+    const histRotes = annualHistory
+      .map((p) => {
+        const pTbv = p.tangible_book_value && p.tangible_book_value > 0 ? p.tangible_book_value : p.total_equity;
+        return p.net_income !== null && pTbv && pTbv > 0
+          ? Math.min(0.25, Math.max(0.02, p.net_income / pTbv))
+          : null;
+      })
+      .filter((v): v is number => v !== null);
+    const avgHistRote =
+      histRotes.length > 0 ? histRotes.reduce((a, b) => a + b, 0) / histRotes.length : ttmRote;
+    const rote = histRotes.length > 0 ? 0.60 * ttmRote + 0.40 * avgHistRote : ttmRote;
+
     const g = Math.min(0.03, keDec - 0.025);
     const fairPTbv = Math.min(3.1, Math.max(0.6, (rote - g) / Math.max(0.025, keDec - g)));
     const tbvVal = tbv * fairPTbv;
 
     const qualityMult = Math.min(1.25, Math.max(0.75, rote / Math.max(0.06, keDec)));
-    const peVal =
+    const ttmPeVal =
       ttm.net_income && ttm.net_income > 0
         ? ttm.net_income * sectorProfile.benchmarkPe * Math.sqrt(qualityMult)
         : tbvVal;
+    const fwdNi =
+      input.forwardPe && input.forwardPe > 0 && input.forwardPe < 80
+        ? marketCapUsd / input.forwardPe
+        : null;
+    const peVal =
+      fwdNi !== null && fwdNi > 0
+        ? 0.50 * ttmPeVal + 0.50 * (fwdNi * sectorProfile.benchmarkPe * Math.sqrt(qualityMult))
+        : ttmPeVal;
 
     pvFairValueUsd = (0.70 * tbvVal + 0.30 * peVal) / shares;
   } else if (archetype === 'US_INSURANCE') {
-    modelName = 'Warranted PD/DD (ROE vs Ke) & Kazanç Gücü Modeli';
-    formulaDisplay = '70% Warranted P/BV [(ROE - g)/(Ke - g)] + 30% Kalibre F/K';
+    modelName = 'Through-the-Cycle Warranted PD/DD (ROE vs Ke) & F/K Modeli';
+    formulaDisplay = '70% Warranted P/BV [(TTC ROE - g)/(Ke - g)] + 30% Kalibre F/K';
     const eq = Math.max(1, ttm.total_equity ?? marketCapUsd * 0.6);
-    const roe = ttm.net_income && eq > 0 ? Math.min(0.24, Math.max(0.03, ttm.net_income / eq)) : 0.11;
+    const ttmRoe = ttm.net_income && eq > 0 ? Math.min(0.24, Math.max(0.03, ttm.net_income / eq)) : 0.11;
+    const histRoes = annualHistory
+      .map((p) =>
+        p.net_income !== null && p.total_equity && p.total_equity > 0
+          ? Math.min(0.24, Math.max(0.02, p.net_income / p.total_equity))
+          : null
+      )
+      .filter((v): v is number => v !== null);
+    const avgHistRoe =
+      histRoes.length > 0 ? histRoes.reduce((a, b) => a + b, 0) / histRoes.length : ttmRoe;
+    const roe = histRoes.length > 0 ? 0.60 * ttmRoe + 0.40 * avgHistRoe : ttmRoe;
+
     const g = Math.min(0.028, keDec - 0.025);
     const fairPb = Math.min(2.8, Math.max(0.65, (roe - g) / Math.max(0.025, keDec - g)));
     const bvVal = eq * fairPb;
 
     const qualityMult = Math.min(1.25, Math.max(0.75, roe / Math.max(0.06, keDec)));
-    const peVal =
+    const ttmPeVal =
       ttm.net_income && ttm.net_income > 0
         ? ttm.net_income * sectorProfile.benchmarkPe * Math.sqrt(qualityMult)
         : bvVal;
+    const fwdNi =
+      input.forwardPe && input.forwardPe > 0 && input.forwardPe < 80
+        ? marketCapUsd / input.forwardPe
+        : null;
+    const peVal =
+      fwdNi !== null && fwdNi > 0
+        ? 0.50 * ttmPeVal + 0.50 * (fwdNi * sectorProfile.benchmarkPe * Math.sqrt(qualityMult))
+        : ttmPeVal;
 
     pvFairValueUsd = (0.70 * bvVal + 0.30 * peVal) / shares;
   } else if (archetype === 'US_REIT') {
-    modelName = 'ABD GYO P/FFO & AFFO Tahvil Makası Modeli';
-    formulaDisplay = 'Adil Değer = Hisse Başı FFO × Faiz-Kalibreli Hedef P/FFO';
+    modelName = 'ABD GYO P/AFFO (%60) & Cap Rate NAV (%40) Modeli';
+    formulaDisplay = '60% (AFFO × Hedef P/FFO) + 40% (NOI / Cap Rate - Net Borç)';
     const ffo =
       ttm.ffo && ttm.ffo > 0
         ? ttm.ffo
         : ttm.operating_cash_flow && ttm.operating_cash_flow > 0
         ? ttm.operating_cash_flow
         : marketCapUsd * 0.06;
-    const ffoPerShare = ffo / shares;
+    const affo = ttm.affo && ttm.affo > 0 ? ttm.affo : ffo;
+    const affoPerShare = affo / shares;
     const growthBonus = Math.min(2.0, Math.max(-1.5, (gStartDec - 0.04) * 20));
     const targetPFfo = Math.max(
       10.5,
       Math.min(22.0, sectorProfile.benchmarkPFfo - (macro.riskFreeRatePct - 4.0) * 1.1 + growthBonus)
     );
-    pvFairValueUsd = Math.max(0.5, ffoPerShare * targetPFfo);
+    const affoValPerShare = affoPerShare * targetPFfo;
+
+    const noi =
+      ttm.ebitda && ttm.ebitda > 0
+        ? ttm.ebitda
+        : (ttm.operating_income ?? 0) + (ttm.depreciation_amortization ?? 0);
+    const marketCapRate = Math.min(0.095, Math.max(0.048, macro.riskFreeRatePct / 100 + 0.022));
+    const navEquity = noi > 0 ? Math.max(0, noi / marketCapRate + cashAndInv - totalDebt) : 0;
+    const navPerShare = navEquity > 0 ? navEquity / shares : affoValPerShare;
+
+    pvFairValueUsd = Math.max(0.5, 0.60 * affoValPerShare + 0.40 * navPerShare);
   } else {
     // Operating Companies: US_TECH, US_CORE, US_ENERGY_UTIL
     modelName =
       archetype === 'US_TECH'
-        ? '10Y 2-Aşamalı SBC-Adjusted FCFF DCF & Kalite Çarpanı'
+        ? '10Y ROIC-Güdümlü SBC-Adj FCFF DCF & Forward Çarpan'
         : archetype === 'US_ENERGY_UTIL'
-        ? '10Y SBC-Adjusted FCFF DCF + Sektörel EV/EBITDA'
-        : '10Y 2-Aşamalı SBC-Adjusted FCFF DCF + Göreceli Çarpan';
-    formulaDisplay = 'EV = Σ(t=1..10) FCFF_Owner / (1+WACC)^t + TV_Gordon';
+        ? '10Y ROIC-Güdümlü FCFF DCF + Sektörel EV/EBITDA'
+        : '10Y ROIC-Güdümlü SBC-Adj FCFF DCF + Göreceli Çarpan';
+    formulaDisplay = 'EV = Σ(t=1..10) NOPAT_t·(1 - g_t/ROIC_t) / (1+WACC)^t + TV_Gordon';
 
     const rawOwnerFcf = sbcAudit.fcfSbcAdjustedUsd ?? 0;
     const taxDec = wacc.effectiveTaxRatePct / 100;
@@ -435,10 +508,14 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
     const capex = ttm.capex ?? 0;
     const capexIntensity = ttm.revenue && ttm.revenue > 0 ? capex / ttm.revenue : 0;
 
+    const currentRoicDec = Math.min(0.55, Math.max(0.06, (forensic.roicPct ?? 15) / 100));
     const steadyRoicDec = Math.min(
       0.35,
       Math.max(waccDec + 0.03, ((forensic.roicPct ?? 15) / 100) * 0.72)
     );
+    operatingNopatForMatrix = ownerNopat;
+    operatingCurrentRoicDec = currentRoicDec;
+    operatingSteadyRoicDec = steadyRoicDec;
 
     // Damodaran Growth-CapEx Surge Normalization: ONLY for capital-intensive (CapEx >= 10% of rev), profitable, positive-EVA compounders
     const isGrowthCapexSurge =
@@ -461,11 +538,16 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
       baseFcfToProject = Math.max(rawOwnerFcf, blendedNormalized);
     }
     normalizedDcfBaseFcf = baseFcfToProject;
+    useRoicReinvForMatrix = ownerNopat > 0 && (isGrowthCapexSurge || baseFcfToProject <= ownerNopat * 1.05);
 
     const dcfEq =
       baseFcfToProject > 0
         ? computeTenYearTwoStageDcfEquityValue({
             baseFcf: baseFcfToProject,
+            ownerNopat,
+            currentRoicDec,
+            steadyRoicDec,
+            useRoicReinvestment: useRoicReinvForMatrix,
             growthStartDec: gStartDec,
             growthMidDec: gMidDec,
             waccDec,
@@ -496,7 +578,17 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
           ? ownerNopat
           : ttm.net_income
         : null;
-    const peEq = coreEarningsForPe && coreEarningsForPe > 0 ? coreEarningsForPe * targetPe : null;
+    const ttmPeEq = coreEarningsForPe && coreEarningsForPe > 0 ? coreEarningsForPe * targetPe : null;
+    // Forward (NTM) earnings anchor in the 30% relative sleeve
+    const fwdNetIncome =
+      input.forwardPe && input.forwardPe > 0 && input.forwardPe < 120 && marketCapUsd > 0
+        ? marketCapUsd / input.forwardPe
+        : null;
+    const fwdPeEq = fwdNetIncome && fwdNetIncome > 0 ? fwdNetIncome * targetPe : null;
+    const peEq =
+      ttmPeEq && fwdPeEq
+        ? 0.50 * ttmPeEq + 0.50 * fwdPeEq
+        : ttmPeEq ?? fwdPeEq;
 
     const multParts = [ebitdaEq, peEq].filter((v): v is number => v !== null && v > 0);
     const multAvg =
@@ -577,6 +669,10 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
       ) {
         const eq = computeTenYearTwoStageDcfEquityValue({
           baseFcf: normalizedDcfBaseFcf,
+          ownerNopat: operatingNopatForMatrix,
+          currentRoicDec: operatingCurrentRoicDec,
+          steadyRoicDec: operatingSteadyRoicDec,
+          useRoicReinvestment: useRoicReinvForMatrix,
           growthStartDec: gStartDec,
           growthMidDec: Math.max(gPct / 100, gMidDec),
           waccDec: wPct / 100,

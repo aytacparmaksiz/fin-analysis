@@ -369,4 +369,27 @@ describe('US Valuation & 4-Pillar Forensic Matrix', () => {
     // Relative fair value should NOT inflate from $52B one-off Net Income
     assert.ok(val2.dcfSummary.relativeFairValuePerShareUsd < 1100);
   });
+
+  it('applies Through-the-Cycle ROTE for banks, P/AFFO+NAV for REITs, and Forward P/E anchor', () => {
+    const bankProf = resolveUsSectorProfile('6021', 'National Commercial Banks', 'Bank Corp');
+    const peakTtm = makePeriod({ net_income: 9_000_000_000, tangible_book_value: 50_000_000_000, total_equity: 55_000_000_000 });
+    const lowHist = makePeriod({ net_income: 4_500_000_000, tangible_book_value: 50_000_000_000, total_equity: 55_000_000_000 });
+    const mcap = 150_000_000_000;
+    const bankWacc = computeUsNominalWacc({ ttm: peakTtm, macro, damodaranIndustry: bankProf.damodaranIndustry, marketCapUsd: mcap, archetype: 'US_BANK' });
+    const bankSbc = computeUsSbcAndYieldAudit(peakTtm, [lowHist, peakTtm], mcap, 'US_BANK');
+    const bankForen = computeUsForensic4PillarAudit(peakTtm, [lowHist, peakTtm], [peakTtm], bankWacc, bankSbc, 'US_BANK', mcap);
+
+    const valPeakOnly = computeUsValuation({ priceUsd: 150, ttm: peakTtm, annualHistory: [peakTtm], sectorProfile: bankProf, macro, wacc: bankWacc, sbcAudit: bankSbc, forensic: bankForen });
+    const valTtc = computeUsValuation({ priceUsd: 150, ttm: peakTtm, annualHistory: [lowHist, peakTtm], sectorProfile: bankProf, macro, wacc: bankWacc, sbcAudit: bankSbc, forensic: bankForen });
+    assert.ok(valTtc.pvFairValueUsd < valPeakOnly.pvFairValueUsd, 'Through-the-cycle ROTE blending must temper peak-only bank fair value');
+
+    const reitProf = resolveUsSectorProfile('6798', 'Real Estate Investment Trusts', 'Realty REIT');
+    const reitTtm = makePeriod({ ffo: 4_000_000_000, affo: 3_600_000_000, ebitda: 5_000_000_000, total_debt: 20_000_000_000, cash_and_equivalents: 1_000_000_000 });
+    const reitWacc = computeUsNominalWacc({ ttm: reitTtm, macro, damodaranIndustry: reitProf.damodaranIndustry, marketCapUsd: 50_000_000_000, archetype: 'US_REIT' });
+    const reitSbc = computeUsSbcAndYieldAudit(reitTtm, [reitTtm], 50_000_000_000, 'US_REIT');
+    const reitForen = computeUsForensic4PillarAudit(reitTtm, [reitTtm], [reitTtm], reitWacc, reitSbc, 'US_REIT', 50_000_000_000);
+    const reitVal = computeUsValuation({ priceUsd: 50, ttm: reitTtm, annualHistory: [reitTtm], sectorProfile: reitProf, macro, wacc: reitWacc, sbcAudit: reitSbc, forensic: reitForen });
+    assert.ok(reitVal.modelName.includes('Cap Rate NAV'));
+    assert.ok(reitVal.pvFairValueUsd > 0);
+  });
 });

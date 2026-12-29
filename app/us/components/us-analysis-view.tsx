@@ -168,6 +168,16 @@ interface ParsedChapter {
   body: string;
 }
 
+function extractChildrenText(node: React.ReactNode): string {
+  if (node == null) return '';
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(extractChildrenText).join('');
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractChildrenText(node.props.children);
+  }
+  return '';
+}
+
 function parseMarkdownChapters(md: string): ParsedChapter[] {
   if (!md) return [];
   const regex = /^##\s+([IVX]+)\.\s+(.+)$/gm;
@@ -2372,44 +2382,191 @@ export default function UsAnalysisView({
               </div>
             )}
 
-            <div className="space-y-4">
+            <div className="space-y-5">
               {chapters.map((ch) => {
                 const isCollapsed = Boolean(collapsedChapters[ch.id]);
                 return (
                   <div
                     key={ch.id}
                     id={ch.id}
-                    className="scroll-mt-24 bg-[#161a23] border border-[#2a3140] rounded-2xl shadow-xl overflow-hidden"
+                    className="scroll-mt-28 bg-[#161a23] border border-[#2a3140] rounded-2xl shadow-xl overflow-hidden transition-all"
                   >
                     <div
                       onClick={() =>
                         setCollapsedChapters((prev) => ({ ...prev, [ch.id]: !prev[ch.id] }))
                       }
-                      className="bg-[#1d222e] hover:bg-[#242a38] border-b border-[#2b3242] px-5 py-3.5 flex items-center justify-between gap-3 cursor-pointer select-none transition"
+                      className="bg-[#1d222e] hover:bg-[#242a38] border-b border-[#2b3242] px-5 sm:px-6 py-4 flex items-center justify-between gap-3 cursor-pointer select-none transition-colors"
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <span className="w-8 h-8 rounded-xl bg-[#f5c242]/15 border border-[#f5c242]/35 flex items-center justify-center font-mono text-xs font-black text-[#f5c242] shrink-0">
+                        <span className="w-9 h-9 rounded-xl bg-[#f5c242]/15 border border-[#f5c242]/35 flex items-center justify-center font-mono text-sm font-black text-[#f5c242] shrink-0 shadow-sm">
                           {ch.roman}
                         </span>
-                        <h3 className="text-sm sm:text-base font-bold text-white truncate">
+                        <h3 className="font-sans text-base sm:text-lg font-bold text-white tracking-wide truncate">
                           {ch.title}
                         </h3>
                       </div>
                       <ChevronDown
-                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${
-                          isCollapsed ? '-rotate-90' : ''
+                        className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+                          isCollapsed ? '-rotate-90' : 'rotate-0 text-[#f5c242]'
                         }`}
                       />
                     </div>
 
                     {!isCollapsed && (
-                      <div className="p-5 sm:p-6 prose prose-invert prose-sm max-w-none overflow-x-auto">
-                        <ReactMarkdown
-                          remarkPlugins={[remarkGfm, remarkMath]}
-                          rehypePlugins={[rehypeKatex]}
-                        >
-                          {ch.body}
-                        </ReactMarkdown>
+                      <div className="p-5 sm:p-7 bg-[#131720] space-y-5">
+                        <div className="prose prose-invert prose-sm max-w-none font-sans text-sm leading-[1.8] text-slate-200">
+                          <ReactMarkdown
+                            remarkPlugins={[remarkGfm, remarkMath]}
+                            rehypePlugins={[rehypeKatex]}
+                            components={{
+                              h1: ({ ...props }) => (
+                                <h1
+                                  className="font-sans text-lg sm:text-xl font-bold text-[#f5c242] border-b border-[#2e3440] pb-2 mt-4 mb-3"
+                                  {...props}
+                                />
+                              ),
+                              h2: ({ children, ...props }: any) => (
+                                <div className="mt-5 mb-2.5 pt-3.5 border-t border-[#262c38] first:mt-0 first:pt-0 first:border-0">
+                                  <div className="flex items-center gap-2">
+                                    <span className="w-1.5 h-4 bg-[#f5c242] rounded-full inline-block" />
+                                    <h2
+                                      className="font-sans text-sm sm:text-base font-bold text-white tracking-wide m-0"
+                                      {...props}
+                                    >
+                                      {children}
+                                    </h2>
+                                  </div>
+                                </div>
+                              ),
+                              h3: ({ children, ...props }: any) => {
+                                const text = extractChildrenText(children);
+                                let badgeColor = 'text-[#f5c242] bg-[#f5c242]/10 border-[#f5c242]/30';
+                                if (/karar|tez|fırsat/i.test(text)) {
+                                  badgeColor = 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30';
+                                } else if (/katalizör/i.test(text)) {
+                                  badgeColor = 'text-cyan-400 bg-cyan-500/10 border-cyan-500/30';
+                                } else if (/risk|kırmızı/i.test(text)) {
+                                  badgeColor = 'text-rose-400 bg-rose-500/10 border-rose-500/30';
+                                }
+                                return (
+                                  <div className="mt-4 mb-2.5 pt-1">
+                                    <div
+                                      className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-xs font-sans font-bold ${badgeColor} shadow-sm`}
+                                    >
+                                      <h3 className="m-0 font-sans text-xs sm:text-sm font-bold text-white" {...props}>
+                                        {children}
+                                      </h3>
+                                    </div>
+                                  </div>
+                                );
+                              },
+                              p: ({ children, ...props }: any) => (
+                                <p className="text-sm leading-[1.8] mb-3 text-slate-200 font-sans" {...props}>
+                                  {children}
+                                </p>
+                              ),
+                              ul: ({ ...props }) => (
+                                <ul className="space-y-2 my-3 text-slate-200 pl-1 list-none" {...props} />
+                              ),
+                              ol: ({ ...props }) => (
+                                <ol className="space-y-2 my-3 text-slate-200 pl-1 list-none" {...props} />
+                              ),
+                              li: ({ children, ...props }: any) => (
+                                <li
+                                  className="border-l-2 border-[#2e3646] hover:border-[#f5c242]/80 pl-3.5 py-1 flex items-start gap-2.5 text-sm leading-[1.8] transition-colors"
+                                  {...props}
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#f5c242]/85 mt-2.5 shrink-0" />
+                                  <div className="flex-1 min-w-0">{children}</div>
+                                </li>
+                              ),
+                              strong: ({ children, ...props }: any) => {
+                                const text = extractChildrenText(children).trim();
+                                if (/^(AL|GÜÇLÜ AL)$/i.test(text)) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black font-mono bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 mx-1 align-middle">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                                      {text}
+                                    </span>
+                                  );
+                                }
+                                if (/^(ALMA|OLUMSUZ)$/i.test(text)) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black font-mono bg-rose-500/20 text-rose-300 border border-rose-500/40 mx-1 align-middle">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+                                      {text}
+                                    </span>
+                                  );
+                                }
+                                if (/^(NÖTR|TEMKİNLİ)$/i.test(text)) {
+                                  return (
+                                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-black font-mono bg-amber-500/20 text-amber-300 border border-amber-500/40 mx-1 align-middle">
+                                      <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                                      {text}
+                                    </span>
+                                  );
+                                }
+                                if (/^OLUMLU/i.test(text)) {
+                                  return (
+                                    <span className="text-emerald-400 font-semibold" {...props}>
+                                      {children}
+                                    </span>
+                                  );
+                                }
+                                if (/^[+-]?\$\d[\d.,]*[BMTK]?$/i.test(text)) {
+                                  return (
+                                    <span className="text-[#f5c242] font-mono font-semibold" {...props}>
+                                      {children}
+                                    </span>
+                                  );
+                                }
+                                if (/^[+-]?%\s*[+-]?\d/.test(text)) {
+                                  const isNeg = /^-|%\s*-/.test(text);
+                                  return (
+                                    <span
+                                      className={`font-mono font-semibold ${
+                                        isNeg ? 'text-rose-400' : 'text-emerald-400'
+                                      }`}
+                                      {...props}
+                                    >
+                                      {children}
+                                    </span>
+                                  );
+                                }
+                                if (/^\d+(?:\.\d+)?x$/i.test(text)) {
+                                  return (
+                                    <span className="text-sky-300 font-mono font-semibold" {...props}>
+                                      {children}
+                                    </span>
+                                  );
+                                }
+                                return (
+                                  <strong className="text-white font-semibold" {...props}>
+                                    {children}
+                                  </strong>
+                                );
+                              },
+                              table: ({ children, ...props }: any) => (
+                                <div className="overflow-x-auto my-4 rounded-xl border border-[#252c3a] bg-[#0f131b]">
+                                  <table className="w-full text-xs font-mono border-collapse" {...props}>
+                                    {children}
+                                  </table>
+                                </div>
+                              ),
+                              thead: ({ ...props }: any) => (
+                                <thead className="bg-[#181d29] border-b border-[#283040] text-slate-300" {...props} />
+                              ),
+                              th: ({ ...props }: any) => (
+                                <th className="px-3.5 py-2.5 font-sans font-bold text-left" {...props} />
+                              ),
+                              td: ({ ...props }: any) => (
+                                <td className="px-3.5 py-2.5 border-t border-[#1e2432] text-slate-200" {...props} />
+                              ),
+                            }}
+                          >
+                            {ch.body}
+                          </ReactMarkdown>
+                        </div>
                       </div>
                     )}
                   </div>
