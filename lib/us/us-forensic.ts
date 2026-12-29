@@ -148,9 +148,9 @@ export function computeUsForensic4PillarAudit(
   const rev = ttm.revenue;
   const grossMarginPct = rev && ttm.gross_profit !== null ? (ttm.gross_profit / rev) * 100 : null;
   const opMarginPct = rev && ttm.operating_income !== null ? (ttm.operating_income / rev) * 100 : null;
-  const sbcAdjOpMarginPct =
+  const nonGaapOpMarginPct =
     rev && ttm.operating_income !== null
-      ? ((ttm.operating_income - (ttm.sbc ?? 0)) / rev) * 100
+      ? ((ttm.operating_income + (ttm.sbc ?? 0)) / rev) * 100
       : null;
   const netMarginPct = rev && ttm.net_income !== null ? (ttm.net_income / rev) * 100 : null;
   const roePct =
@@ -212,15 +212,15 @@ export function computeUsForensic4PillarAudit(
         ? `Faaliyet marjında yıllık ${marginDeltaBps !== null ? Math.round(marginDeltaBps) : 0} bps değişim veya dönemsel kâr dalgalanması.`
         : isBankOrIns
         ? `Net kâr marjı ${fmtPct(netMarginPct)} ve özkaynak kârlılığı (ROE) ${fmtPct(roePct)} düzeyinde.`
-        : `US GAAP faaliyet marjı ${fmtPct(opMarginPct)} (SBC-düzeltmeli: ${fmtPct(sbcAdjOpMarginPct)}).`,
+        : `US GAAP faaliyet marjı ${fmtPct(opMarginPct)} (SBC öncesi Non-GAAP: ${fmtPct(nonGaapOpMarginPct)}).`,
     metrics: [
       { label: 'Gelir Büyümesi', value: fmtPct(revGrowthYoYPct) },
       { label: isBankOrIns ? 'Özkaynak Kârlılığı (ROE)' : 'Brüt Kâr Marjı (TTM)', value: fmtPct(isBankOrIns ? roePct : grossMarginPct) },
       {
-        label: isBankOrIns ? 'Vergi Öncesi Marj' : 'Faaliyet Marjı (GAAP / SBC-Adj)',
+        label: isBankOrIns ? 'Vergi Öncesi Marj' : 'Faaliyet Marjı (GAAP / Non-GAAP)',
         value: isBankOrIns
           ? fmtPct(rev && ttm.pretax_income !== null ? (ttm.pretax_income / rev) * 100 : opMarginPct)
-          : `${fmtPct(opMarginPct)} / ${fmtPct(sbcAdjOpMarginPct)}`,
+          : `${fmtPct(opMarginPct)} / ${fmtPct(nonGaapOpMarginPct)}`,
       },
       { label: 'Net Kâr Marjı (TTM)', value: fmtPct(netMarginPct) },
     ],

@@ -308,4 +308,55 @@ describe('US Valuation & 4-Pillar Forensic Matrix', () => {
     assert.ok(reconciled.bundle.thesis);
     assert.ok(reconciled.report.includes('## I.'));
   });
+
+  it('guards fabless CapEx from false surge normalization, avoids ASC 718 double-deduction, and caps one-off Net Income > EBIT in P/E', () => {
+    const profile = resolveUsSectorProfile('3674', 'Semiconductors', 'Fabless AI Chip Co');
+    const mcap = 250_000_000_000;
+
+    // 1. Asset-light fabless tech: CapEx 3% of revenue even though CapEx > 2 * D&A
+    const fablessTtm = makePeriod({
+      revenue: 100_000_000_000,
+      operating_income: 60_000_000_000,
+      net_income: 52_000_000_000,
+      depreciation_amortization: 1_000_000_000,
+      capex: 3_000_000_000, // 3% of revenue (< 10%)
+      operating_cash_flow: 55_000_000_000,
+      sbc: 4_000_000_000,
+      fcf_gaap: 52_000_000_000,
+      fcf_sbc_adjusted: 48_000_000_000,
+    });
+    const wacc1 = computeUsNominalWacc({ ttm: fablessTtm, macro, damodaranIndustry: profile.damodaranIndustry, marketCapUsd: mcap, archetype: profile.archetype });
+    const sbc1 = computeUsSbcAndYieldAudit(fablessTtm, [fablessTtm], mcap, profile.archetype);
+    const foren1 = computeUsForensic4PillarAudit(fablessTtm, [fablessTtm], [fablessTtm], wacc1, sbc1, profile.archetype, mcap);
+    const val1 = computeUsValuation({ priceUsd: 250, ttm: fablessTtm, annualHistory: [fablessTtm], sectorProfile: profile, macro, wacc: wacc1, sbcAudit: sbc1, forensic: foren1 });
+
+    assert.equal(val1.dcfSummary.isCapexCycleNormalized, false);
+    assert.equal(val1.dcfSummary.normalizedOwnerFcfUsd, val1.dcfSummary.baseOwnerFcfUsd);
+    // Pillar 1 Non-GAAP operating margin should be >= GAAP operating margin (SBC added back, not subtracted twice)
+    assert.ok(foren1.pillars[0].summary.includes('Non-GAAP: %64.0'));
+
+    // 2. Hyperscaler heavy AI CapEx (34% of revenue) + one-off non-operating gain pushing Net Income > EBIT
+    const hyperTtm = makePeriod({
+      revenue: 100_000_000_000,
+      operating_income: 30_000_000_000,
+      pretax_income: 62_000_000_000,
+      income_tax_expense: 10_000_000_000,
+      net_income: 52_000_000_000, // inflated above EBIT by non-operating gains
+      depreciation_amortization: 8_000_000_000,
+      capex: 34_000_000_000, // 34% of revenue
+      operating_cash_flow: 38_000_000_000,
+      sbc: 6_000_000_000,
+      fcf_gaap: 4_000_000_000,
+      fcf_sbc_adjusted: -2_000_000_000,
+    });
+    const wacc2 = computeUsNominalWacc({ ttm: hyperTtm, macro, damodaranIndustry: profile.damodaranIndustry, marketCapUsd: mcap, archetype: profile.archetype });
+    const sbc2 = computeUsSbcAndYieldAudit(hyperTtm, [hyperTtm], mcap, profile.archetype);
+    const foren2 = computeUsForensic4PillarAudit(hyperTtm, [hyperTtm], [hyperTtm], wacc2, sbc2, profile.archetype, mcap);
+    const val2 = computeUsValuation({ priceUsd: 250, ttm: hyperTtm, annualHistory: [hyperTtm], sectorProfile: profile, macro, wacc: wacc2, sbcAudit: sbc2, forensic: foren2 });
+
+    assert.equal(val2.dcfSummary.isCapexCycleNormalized, true);
+    assert.ok(val2.dcfSummary.normalizedOwnerFcfUsd > 0);
+    // Relative fair value should NOT inflate from $52B one-off Net Income
+    assert.ok(val2.dcfSummary.relativeFairValuePerShareUsd < 1100);
+  });
 });

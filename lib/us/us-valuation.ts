@@ -424,35 +424,39 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
 
     const rawOwnerFcf = sbcAudit.fcfSbcAdjustedUsd ?? 0;
     const taxDec = wacc.effectiveTaxRatePct / 100;
+    // Under US GAAP (ASC 718), operating_income already deducts SBC; do not double-deduct it here
     const ownerNopat =
       ttm.operating_income !== null
-        ? Math.max(0, (ttm.operating_income - (ttm.sbc ?? 0)) * (1 - taxDec))
+        ? Math.max(0, ttm.operating_income * (1 - taxDec))
         : 0;
     const da = Math.max(1, ttm.depreciation_amortization ?? 0);
     const capex = ttm.capex ?? 0;
+    const capexIntensity = ttm.revenue && ttm.revenue > 0 ? capex / ttm.revenue : 0;
 
     const steadyRoicDec = Math.min(
       0.35,
       Math.max(waccDec + 0.03, ((forensic.roicPct ?? 15) / 100) * 0.72)
     );
 
-    // Damodaran Growth-CapEx Surge Normalization: ONLY for profitable, positive-EVA compounders
+    // Damodaran Growth-CapEx Surge Normalization: ONLY for capital-intensive (CapEx >= 10% of rev), profitable, positive-EVA compounders
     const isGrowthCapexSurge =
       (forensic.roicPct ?? 0) > wacc.waccPct + 5 &&
       (ttm.net_income ?? 0) > 0 &&
       (ttm.operating_cash_flow ?? 0) > 0 &&
       ownerNopat > 0 &&
-      capex > 1.75 * da &&
+      capexIntensity >= 0.10 &&
+      capex > 1.85 * da &&
       rawOwnerFcf < 0.78 * ownerNopat;
 
     let baseFcfToProject = rawOwnerFcf;
     if (isGrowthCapexSurge) {
       const steadyReinvRate = Math.min(0.40, Math.max(0.10, gMidDec / steadyRoicDec));
       const steadyOwnerFcf = ownerNopat * (1 - steadyReinvRate);
-      baseFcfToProject = Math.min(
+      const blendedNormalized = Math.min(
         ownerNopat * 0.90,
         0.20 * Math.max(0, rawOwnerFcf) + 0.80 * steadyOwnerFcf
       );
+      baseFcfToProject = Math.max(rawOwnerFcf, blendedNormalized);
     }
     normalizedDcfBaseFcf = baseFcfToProject;
 
@@ -483,8 +487,14 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
       ttm.ebitda && ttm.ebitda > 0
         ? Math.max(0, ttm.ebitda * targetEvEbitda + cashAndInv - totalDebt)
         : null;
-    const peEq =
-      ttm.net_income && ttm.net_income > 0 ? ttm.net_income * targetPe : null;
+    // Guard against non-operating one-off gains inflating net_income above operating_income
+    const coreEarningsForPe =
+      ttm.net_income && ttm.net_income > 0
+        ? ttm.operating_income !== null && ttm.operating_income > 0 && ttm.net_income > ttm.operating_income
+          ? ownerNopat
+          : ttm.net_income
+        : null;
+    const peEq = coreEarningsForPe && coreEarningsForPe > 0 ? coreEarningsForPe * targetPe : null;
 
     const multParts = [ebitdaEq, peEq].filter((v): v is number => v !== null && v > 0);
     const multAvg =
@@ -532,10 +542,11 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
   const upsidePct = ((targetPrice12mUsd - priceUsd) / priceUsd) * 100;
   const marginOfSafetyPct = ((pvFairValueUsd - priceUsd) / pvFairValueUsd) * 100;
 
-  // Rule of 40 for US_TECH
+  // Rule of 40 for US_TECH (uses normalized owner FCF during heavy CapEx surge cycles)
   let ruleOf40Pct: number | null = null;
   if (archetype === 'US_TECH' && ttm.revenue && ttm.revenue > 0 && sbcAudit.fcfSbcAdjustedUsd !== null) {
-    const fcfMarginPct = (sbcAudit.fcfSbcAdjustedUsd / ttm.revenue) * 100;
+    const ruleFcf = dcfSummary?.isCapexCycleNormalized ? normalizedDcfBaseFcf : sbcAudit.fcfSbcAdjustedUsd;
+    const fcfMarginPct = (ruleFcf / ttm.revenue) * 100;
     ruleOf40Pct = Number((rawHistoricalGrowthDec * 100 + fcfMarginPct).toFixed(1));
   }
 
