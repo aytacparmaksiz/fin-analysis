@@ -12,6 +12,7 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
   Coins,
   Compass,
   Copy,
@@ -234,6 +235,10 @@ export default function UsAnalysisView({
   const [expandedThesisItems, setExpandedThesisItems] = useState<Record<string, boolean>>({});
   const [collapsedChapters, setCollapsedChapters] = useState<Record<string, boolean>>({});
   const [copiedReport, setCopiedReport] = useState(false);
+  const [showSnowflakeChecklist, setShowSnowflakeChecklist] = useState(false);
+  const [selectedSnowflakeFilter, setSelectedSnowflakeFilter] = useState<
+    'all' | 'value' | 'future' | 'past' | 'health' | 'dividend'
+  >('all');
 
   const snowflake = useMemo(
     () =>
@@ -1055,108 +1060,193 @@ export default function UsAnalysisView({
               </div>
             </div>
 
-            {/* 8.2 Nihai Analist Hükmü & Portföy Konumlandırma Özeti Kartı */}
-            <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#282d37] pb-3.5">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono font-black text-xs border ${decisionBadgeCls}`}
-                  >
-                    {valuation.finalDecision}
-                  </div>
-                  <span className="font-sans text-base sm:text-lg font-bold text-white block leading-snug">
-                    8.2 Karar ve Portföy Özeti
-                  </span>
-                </div>
-              </div>
+            {/* Sub-Card 2: Snowflake Analizi (5 Eksen + 30 Kriter Kontrol Listesi) */}
+            {(() => {
+              const sfAxesList = [
+                { key: 'value' as const, axis: snowflake.axes.value, secId: 'sec-adildeger' as UsReportSectionId },
+                { key: 'future' as const, axis: snowflake.axes.future, secId: 'sec-adildeger' as UsReportSectionId },
+                { key: 'past' as const, axis: snowflake.axes.past, secId: 'sec-grafikler' as UsReportSectionId },
+                { key: 'health' as const, axis: snowflake.axes.health, secId: 'sec-tablolar' as UsReportSectionId },
+                { key: 'dividend' as const, axis: snowflake.axes.dividend, secId: 'sec-temettu' as UsReportSectionId },
+              ];
+              const sfPct = Math.round((snowflake.totalScore / 30) * 100);
+              const sfColor =
+                sfPct >= 65 ? '#10b981' : sfPct >= 45 ? '#f5c242' : '#ef4444';
+              const sfStatusLabel =
+                sfPct >= 65
+                  ? 'Güçlü Profil'
+                  : sfPct >= 45
+                  ? 'Dengeli Profil'
+                  : 'Riskli Profil';
+              const allChecks = sfAxesList.flatMap((a) =>
+                a.axis.checks.map((chk) => ({
+                  axisKey: a.key,
+                  axisLabel: a.axis.label,
+                  check: chk,
+                }))
+              );
+              const filteredChecks =
+                selectedSnowflakeFilter === 'all'
+                  ? allChecks
+                  : allChecks.filter((c) => c.axisKey === selectedSnowflakeFilter);
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#1d222e] border border-[#323a4b] rounded-xl p-3">
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Genel Skor</div>
-                  <div className="text-sm font-mono font-bold text-white">{valuation.score}/100</div>
-                  <div className="text-xs text-slate-300">
-                    {valuation.finalDecision === 'AL'
-                      ? 'Temel Kalite Onaylı'
-                      : valuation.finalDecision === 'ALMA'
-                      ? 'Sermaye Koruma Freni'
-                      : 'Koşullu İzleme'}
-                  </div>
-                </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    Portföy Stratejisi
-                  </div>
-                  <div
-                    className={`text-xs sm:text-sm font-bold leading-snug ${
-                      valuation.finalDecision === 'AL'
-                        ? 'text-emerald-400'
-                        : valuation.finalDecision === 'ALMA'
-                        ? 'text-rose-400'
-                        : 'text-amber-300'
-                    }`}
-                  >
-                    {valuation.finalDecision === 'AL'
-                      ? 'Kademeli Alım & Çekirdek Portföyde Taşı'
-                      : valuation.finalDecision === 'ALMA'
-                      ? 'Nakit Koruma & Portföy Dışı Tut'
-                      : 'Mevcut Pozisyonu Koru / Teyit Bekle'}
-                  </div>
-                </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    12A Hedef &amp; Stres Tabanı
-                  </div>
-                  <div className="text-xs sm:text-sm font-mono font-bold text-white">
-                    <div>
-                      Hedef: <span className="text-[#f5c242]">${valuation.targetPrice12mUsd.toFixed(2)}</span>
-                    </div>
-                    <div className="text-slate-300">
-                      Taban: <span className="text-rose-300">${valuation.bearPriceUsd.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    EVA &amp; Sahip FCF
-                  </div>
-                  <div className="text-xs sm:text-sm font-mono font-bold text-white">
-                    <div>
-                      EVA:{' '}
-                      <span
-                        className={
-                          (forensic.evaSpreadPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }
+              return (
+                <div className="bg-[#161a23] border border-[#2a3140] rounded-xl p-5 sm:p-7 shadow-md space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#282d37] pb-4">
+                    <h3 className="font-sans text-xl sm:text-2xl font-bold text-white">
+                      Snowflake Analizi
+                    </h3>
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setShowSnowflakeChecklist((prev) => !prev)}
+                        className="px-3.5 py-1.5 rounded-xl border border-[#3b4354] hover:border-amber-500/50 bg-[#1f242e] hover:bg-[#252c38] text-xs sm:text-sm font-medium text-slate-200 transition-colors flex items-center gap-1.5 shadow-sm cursor-pointer"
                       >
-                        {forensic.evaSpreadPct !== null
-                          ? `${forensic.evaSpreadPct >= 0 ? '+' : ''}${forensic.evaSpreadPct.toFixed(1)} puan`
-                          : '—'}
-                      </span>
-                    </div>
-                    <div className="text-slate-300">
-                      Sahip FCF: {fmtUsdCompact(sbcAndYield.fcfSbcAdjustedUsd)}
+                        {showSnowflakeChecklist ? (
+                          <>
+                            <ChevronUp className="w-4 h-4 text-amber-400" />
+                            <span>Kriter Kontrol Listesini Gizle</span>
+                          </>
+                        ) : (
+                          <>
+                            <ChevronDown className="w-4 h-4 text-amber-400" />
+                            <span>Kriter Kontrol Listesini Göster</span>
+                          </>
+                        )}
+                      </button>
+
+                      <div className="px-3.5 py-1.5 rounded-xl border border-[#2e3545] bg-[#1b202b] text-xs sm:text-sm font-mono font-bold flex items-center gap-2 shadow-sm text-white">
+                        <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: sfColor }} />
+                        <span>{sfStatusLabel}</span>
+                        <span className="text-white/50">•</span>
+                        <span>%{sfPct}</span>
+                      </div>
+
+                      <div className="text-right pl-3 border-l border-[#2b313d]">
+                        <div className="text-2xl font-black font-mono" style={{ color: sfColor }}>
+                          {snowflake.totalScore}/30
+                        </div>
+                        <span className="text-xs font-bold text-slate-400 uppercase font-mono tracking-wider">
+                          Toplam Skor
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
 
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                {valuation.finalDecision === 'AL'
-                  ? `${profile.ticker} hissesinde güncel $${valuation.currentPriceUsd.toFixed(
-                      2
-                    )} seviyesi ile $${valuation.bearPriceUsd.toFixed(
-                      2
-                    )} stres tabanı arasındaki bölge kademeli biriktirme alanıdır. 12 aylık $${valuation.targetPrice12mUsd.toFixed(
-                      2
-                    )} hedef değere yakınsama sürecinde çeyreklik 10-Q bilançolarında SBC-düzeltmeli sahip nakit akışı korundukça pozisyon taşınmalıdır.`
-                  : valuation.finalDecision === 'ALMA'
-                  ? `${profile.ticker} için değerleme primi ve/veya adli denetim bulguları (EVA: ${
-                      forensic.evaSpreadPct?.toFixed(1) ?? '—'
-                    } puan) nedeniyle sermaye koruma disiplini önceliklidir; fiyat emniyet marjı bölgesine çekilene kadar temkinli kalınmalıdır.`
-                  : `${profile.ticker} hissesinde yeni agresif alım yerine mevcut ağırlığın korunması ve izleme listesinde tutulması uygundur; pozisyon artışı için fiyatın $${valuation.bearPriceUsd.toFixed(
-                      2
-                    )} tabanına yaklaşması veya FCF dönüşümünün hızlanması beklenmelidir.`}
-              </p>
-            </div>
+                  <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
+                    <div className="md:col-span-5 flex flex-col items-center justify-center">
+                      <UsSnowflakeRadar
+                        axes={snowflake.axes}
+                        ticker={profile.ticker}
+                        size={220}
+                        onSelectSection={(secId) => scrollToSection(secId as UsReportSectionId)}
+                        showLabels={true}
+                      />
+                    </div>
+
+                    <div className="md:col-span-7 space-y-3">
+                      {sfAxesList.map((item) => {
+                        const pct = Math.round((item.axis.score / item.axis.maxScore) * 100);
+                        return (
+                          <button
+                            key={item.key}
+                            type="button"
+                            onClick={() => {
+                              setSelectedSnowflakeFilter(item.key);
+                              setShowSnowflakeChecklist(true);
+                            }}
+                            className="w-full text-left bg-[#11141c] hover:bg-[#191f2c] border border-[#252b38] rounded-xl p-3 space-y-1.5 transition cursor-pointer"
+                          >
+                            <div className="flex items-center justify-between text-xs font-mono">
+                              <span className="font-sans font-bold text-white">{item.axis.label}</span>
+                              <span className="font-bold text-[#f5c242]">
+                                {item.axis.score}/{item.axis.maxScore}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 bg-[#1e2432] rounded-full overflow-hidden">
+                              <div
+                                className="h-full rounded-full transition-all"
+                                style={{ width: `${pct}%`, backgroundColor: sfColor }}
+                              />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {showSnowflakeChecklist && (
+                    <div className="p-4 sm:p-5 bg-[#14171e] rounded-xl border border-[#2b3240] space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#242a36] pb-3">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-bold text-white uppercase tracking-wider font-mono">
+                            Kriter Kontrol Listesi
+                          </span>
+                          <span className="text-xs px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 font-mono border border-slate-700">
+                            {snowflake.totalScore} Başarılı / 30 Kriter
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[
+                            { id: 'all', label: 'Tüm Kriterler' },
+                            { id: 'value', label: 'Değerleme' },
+                            { id: 'future', label: 'Gelecek Büyüme' },
+                            { id: 'past', label: 'Geçmiş Performans' },
+                            { id: 'health', label: 'Finansal Sağlık' },
+                            { id: 'dividend', label: 'Temettü & Geri Alım' },
+                          ].map((btn) => (
+                            <button
+                              key={btn.id}
+                              type="button"
+                              onClick={() => setSelectedSnowflakeFilter(btn.id as any)}
+                              className={`px-3 py-1 rounded-lg text-xs font-medium transition-colors font-mono cursor-pointer ${
+                                selectedSnowflakeFilter === btn.id
+                                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40 shadow-sm'
+                                  : 'bg-[#1b2029] text-slate-400 hover:text-slate-200 border border-[#2a313d]'
+                              }`}
+                            >
+                              {btn.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                        {filteredChecks.map(({ axisLabel, check }) => (
+                          <div
+                            key={check.id}
+                            className={`p-3.5 rounded-xl border transition-all ${
+                              check.passed
+                                ? 'bg-[#121c17] border-emerald-900/40'
+                                : 'bg-[#1c1517] border-rose-950/40'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2 mb-1.5">
+                              <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
+                                {axisLabel}
+                              </span>
+                              <span
+                                className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded ${
+                                  check.passed
+                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                    : 'bg-rose-500/15 text-rose-400'
+                                }`}
+                              >
+                                {check.passed ? 'GEÇTİ' : 'KALDI'}
+                              </span>
+                            </div>
+                            <div className="text-xs font-bold text-white mb-1">{check.label}</div>
+                            <div className="text-xs text-slate-400 leading-relaxed">{check.detail}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </section>
 
           {/* ----------------------------------------------------------------------- */}
@@ -1381,62 +1471,6 @@ export default function UsAnalysisView({
                 </div>
               </div>
             </div>
-
-            {/* 1.5 DuPont 5 Adımlı ROE Ayrıştırması */}
-            {valuation.duPont && (
-              <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#252b38] pb-2.5">
-                  <span className="text-sm sm:text-base font-bold text-white">
-                    1.5 DuPont Özkaynak Kârlılığı (ROE) Ayrıştırması
-                  </span>
-                  <span className="text-xs font-mono font-bold text-[#f5c242]">
-                    ROE: {valuation.duPont.roePct !== null ? `%${valuation.duPont.roePct.toFixed(1)}` : '—'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs font-mono">
-                  <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
-                    <div className="text-slate-400 font-sans">EBIT Marjı</div>
-                    <div className="text-sm font-bold text-white mt-1">
-                      {valuation.duPont.ebitMarginPct !== null
-                        ? `%${valuation.duPont.ebitMarginPct.toFixed(1)}`
-                        : '—'}
-                    </div>
-                  </div>
-                  <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
-                    <div className="text-slate-400 font-sans">Net Kâr Marjı</div>
-                    <div className="text-sm font-bold text-emerald-300 mt-1">
-                      {valuation.duPont.netProfitMarginPct !== null
-                        ? `%${valuation.duPont.netProfitMarginPct.toFixed(1)}`
-                        : '—'}
-                    </div>
-                  </div>
-                  <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
-                    <div className="text-slate-400 font-sans">Aktif Devir Hızı</div>
-                    <div className="text-sm font-bold text-sky-300 mt-1">
-                      {valuation.duPont.assetTurnover !== null
-                        ? `${valuation.duPont.assetTurnover.toFixed(2)}x`
-                        : '—'}
-                    </div>
-                  </div>
-                  <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
-                    <div className="text-slate-400 font-sans">Finansal Kaldıraç</div>
-                    <div className="text-sm font-bold text-amber-300 mt-1">
-                      {valuation.duPont.equityMultiplier !== null
-                        ? `${valuation.duPont.equityMultiplier.toFixed(2)}x`
-                        : '—'}
-                    </div>
-                  </div>
-                  <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
-                    <div className="text-slate-400 font-sans">Vergi Koruma Oranı</div>
-                    <div className="text-sm font-bold text-slate-200 mt-1">
-                      {valuation.duPont.taxBurden !== null
-                        ? `${(valuation.duPont.taxBurden * 100).toFixed(1)}%`
-                        : '—'}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
           </section>
 
           {/* ----------------------------------------------------------------------- */}
@@ -1795,109 +1829,6 @@ export default function UsAnalysisView({
                 </table>
               )}
             </div>
-
-            {/* 8.2 Nihai Analist Hükmü & Portföy Konumlandırma Özeti Kartı */}
-            <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#282d37] pb-3.5">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono font-black text-xs border ${decisionBadgeCls}`}
-                  >
-                    {valuation.finalDecision}
-                  </div>
-                  <span className="font-sans text-base sm:text-lg font-bold text-white block leading-snug">
-                    8.2 Karar ve Portföy Özeti
-                  </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#1d222e] border border-[#323a4b] rounded-xl p-3">
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Genel Skor</div>
-                  <div className="text-sm font-mono font-bold text-white">{valuation.score}/100</div>
-                  <div className="text-xs text-slate-300">
-                    {valuation.finalDecision === 'AL'
-                      ? 'Temel Kalite Onaylı'
-                      : valuation.finalDecision === 'ALMA'
-                      ? 'Sermaye Koruma Freni'
-                      : 'Koşullu İzleme'}
-                  </div>
-                </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    Portföy Stratejisi
-                  </div>
-                  <div
-                    className={`text-xs sm:text-sm font-bold leading-snug ${
-                      valuation.finalDecision === 'AL'
-                        ? 'text-emerald-400'
-                        : valuation.finalDecision === 'ALMA'
-                        ? 'text-rose-400'
-                        : 'text-amber-300'
-                    }`}
-                  >
-                    {valuation.finalDecision === 'AL'
-                      ? 'Kademeli Alım & Çekirdek Portföyde Taşı'
-                      : valuation.finalDecision === 'ALMA'
-                      ? 'Nakit Koruma & Portföy Dışı Tut'
-                      : 'Mevcut Pozisyonu Koru / Teyit Bekle'}
-                  </div>
-                </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    12A Hedef &amp; Stres Tabanı
-                  </div>
-                  <div className="text-xs sm:text-sm font-mono font-bold text-white">
-                    <div>
-                      Hedef: <span className="text-[#f5c242]">${valuation.targetPrice12mUsd.toFixed(2)}</span>
-                    </div>
-                    <div className="text-slate-300">
-                      Taban: <span className="text-rose-300">${valuation.bearPriceUsd.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    EVA &amp; Sahip FCF
-                  </div>
-                  <div className="text-xs sm:text-sm font-mono font-bold text-white">
-                    <div>
-                      EVA:{' '}
-                      <span
-                        className={
-                          (forensic.evaSpreadPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }
-                      >
-                        {forensic.evaSpreadPct !== null
-                          ? `${forensic.evaSpreadPct >= 0 ? '+' : ''}${forensic.evaSpreadPct.toFixed(1)} puan`
-                          : '—'}
-                      </span>
-                    </div>
-                    <div className="text-slate-300">
-                      Sahip FCF: {fmtUsdCompact(sbcAndYield.fcfSbcAdjustedUsd)}
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                {valuation.finalDecision === 'AL'
-                  ? `${profile.ticker} hissesinde güncel $${valuation.currentPriceUsd.toFixed(
-                      2
-                    )} seviyesi ile $${valuation.bearPriceUsd.toFixed(
-                      2
-                    )} stres tabanı arasındaki bölge kademeli biriktirme alanıdır. 12 aylık $${valuation.targetPrice12mUsd.toFixed(
-                      2
-                    )} hedef değere yakınsama sürecinde çeyreklik 10-Q bilançolarında SBC-düzeltmeli sahip nakit akışı korundukça pozisyon taşınmalıdır.`
-                  : valuation.finalDecision === 'ALMA'
-                  ? `${profile.ticker} için değerleme primi ve/veya adli denetim bulguları (EVA: ${
-                      forensic.evaSpreadPct?.toFixed(1) ?? '—'
-                    } puan) nedeniyle sermaye koruma disiplini önceliklidir; fiyat emniyet marjı bölgesine çekilene kadar temkinli kalınmalıdır.`
-                  : `${profile.ticker} hissesinde yeni agresif alım yerine mevcut ağırlığın korunması ve izleme listesinde tutulması uygundur; pozisyon artışı için fiyatın $${valuation.bearPriceUsd.toFixed(
-                      2
-                    )} tabanına yaklaşması veya FCF dönüşümünün hızlanması beklenmelidir.`}
-              </p>
-            </div>
           </section>
 
           {/* ----------------------------------------------------------------------- */}
@@ -1981,10 +1912,15 @@ export default function UsAnalysisView({
 
             {analyzedPeers.length > 0 && (
               <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 space-y-3 overflow-x-auto">
-                <div className="text-sm sm:text-base font-bold text-white">
-                  Analiz Edilen Sektör Emsalleri ({profile.sectorLabel})
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-sm sm:text-base font-bold text-white">
+                    3.2 Sektör İçi Akran Karşılaştırma Matrisi ({profile.sectorLabel})
+                  </div>
+                  <span className="text-xs font-mono text-slate-400">
+                    {analyzedPeers.length + 1} Şirket Kıyaslaması
+                  </span>
                 </div>
-                <table className="w-full text-xs font-mono border-collapse min-w-[580px]">
+                <table className="w-full text-xs font-mono border-collapse min-w-[740px]">
                   <thead>
                     <tr className="border-b border-[#252b38] text-slate-400">
                       <th className="p-2.5 text-left">Sembol</th>
@@ -1992,10 +1928,41 @@ export default function UsAnalysisView({
                       <th className="p-2.5 text-right">12A Hedef</th>
                       <th className="p-2.5 text-right">Potansiyel</th>
                       <th className="p-2.5 text-right">ROIC / WACC</th>
+                      <th className="p-2.5 text-right">SBC / Gelir</th>
+                      <th className="p-2.5 text-right">Hissedar Getirisi</th>
                       <th className="p-2.5 text-center">Skor &amp; Karar</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#1e2432]">
+                    <tr className="bg-[#1b2232]/80">
+                      <td className="p-2.5 font-black text-[#f5c242]">{profile.ticker} (Mevcut)</td>
+                      <td className="p-2.5 text-right text-white">${valuation.currentPriceUsd.toFixed(2)}</td>
+                      <td className="p-2.5 text-right text-[#f5c242]">
+                        ${valuation.targetPrice12mUsd.toFixed(2)}
+                      </td>
+                      <td
+                        className={`p-2.5 text-right font-bold ${
+                          valuation.upsidePct >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        {valuation.upsidePct >= 0 ? '+' : ''}%{valuation.upsidePct.toFixed(1)}
+                      </td>
+                      <td className="p-2.5 text-right text-slate-200">
+                        {forensic.roicPct !== null ? `%${forensic.roicPct.toFixed(1)}` : '—'} / %
+                        {wacc.waccPct.toFixed(1)}
+                      </td>
+                      <td className="p-2.5 text-right text-slate-200">
+                        {sbcAndYield.sbcToRevenuePct !== null ? `%${sbcAndYield.sbcToRevenuePct.toFixed(1)}` : '—'}
+                      </td>
+                      <td className="p-2.5 text-right text-sky-300">
+                        {sbcAndYield.totalShareholderYieldPct !== null
+                          ? `%${sbcAndYield.totalShareholderYieldPct.toFixed(2)}`
+                          : '—'}
+                      </td>
+                      <td className="p-2.5 text-center font-bold text-white">
+                        {valuation.finalDecision} ({valuation.score})
+                      </td>
+                    </tr>
                     {analyzedPeers.map((peer) => (
                       <tr
                         key={peer.id}
@@ -2017,6 +1984,14 @@ export default function UsAnalysisView({
                         <td className="p-2.5 text-right text-slate-300">
                           {peer.roicPct !== null ? `%${peer.roicPct.toFixed(1)}` : '—'} / %
                           {peer.waccUsdPct.toFixed(1)}
+                        </td>
+                        <td className="p-2.5 text-right text-slate-300">
+                          {peer.sbcToRevenuePct !== null ? `%${peer.sbcToRevenuePct.toFixed(1)}` : '—'}
+                        </td>
+                        <td className="p-2.5 text-right text-sky-300">
+                          {peer.totalShareholderYieldPct !== null
+                            ? `%${peer.totalShareholderYieldPct.toFixed(2)}`
+                            : '—'}
                         </td>
                         <td className="p-2.5 text-center font-bold text-white">
                           {peer.decision} ({peer.score})
@@ -2258,108 +2233,47 @@ export default function UsAnalysisView({
               </div>
             </div>
 
-            {/* 8.2 Nihai Analist Hükmü & Portföy Konumlandırma Özeti Kartı */}
-            <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 shadow-xl space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#282d37] pb-3.5">
-                <div className="flex items-center gap-2.5">
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center font-mono font-black text-xs border ${decisionBadgeCls}`}
-                  >
-                    {valuation.finalDecision}
-                  </div>
-                  <span className="font-sans text-base sm:text-lg font-bold text-white block leading-snug">
-                    8.2 Karar ve Portföy Özeti
+            {/* 7.5 SEC 10-K / 10-Q / 8-K Resmi Bildirim Bulguları */}
+            {bundle.filings.length > 0 && (
+              <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 space-y-3">
+                <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#282d37] pb-2.5">
+                  <span className="text-sm sm:text-base font-bold text-white">
+                    7.5 SEC EDGAR Faaliyet Raporu ve Resmi Bildirimler (10-K / 10-Q / 8-K)
                   </span>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 bg-[#1d222e] border border-[#323a4b] rounded-xl p-3">
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">Genel Skor</div>
-                  <div className="text-sm font-mono font-bold text-white">{valuation.score}/100</div>
-                  <div className="text-xs text-slate-300">
-                    {valuation.finalDecision === 'AL'
-                      ? 'Temel Kalite Onaylı'
-                      : valuation.finalDecision === 'ALMA'
-                      ? 'Sermaye Koruma Freni'
-                      : 'Koşullu İzleme'}
-                  </div>
-                </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    Portföy Stratejisi
-                  </div>
-                  <div
-                    className={`text-xs sm:text-sm font-bold leading-snug ${
-                      valuation.finalDecision === 'AL'
-                        ? 'text-emerald-400'
-                        : valuation.finalDecision === 'ALMA'
-                        ? 'text-rose-400'
-                        : 'text-amber-300'
-                    }`}
+                  <button
+                    type="button"
+                    onClick={() => scrollToSection('sec-gecmis')}
+                    className="text-xs font-mono text-sky-300 hover:text-white cursor-pointer"
                   >
-                    {valuation.finalDecision === 'AL'
-                      ? 'Kademeli Alım & Çekirdek Portföyde Taşı'
-                      : valuation.finalDecision === 'ALMA'
-                      ? 'Nakit Koruma & Portföy Dışı Tut'
-                      : 'Mevcut Pozisyonu Koru / Teyit Bekle'}
-                  </div>
+                    Tüm Bildirimler ({bundle.filings.length}) →
+                  </button>
                 </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    12A Hedef &amp; Stres Tabanı
-                  </div>
-                  <div className="text-xs sm:text-sm font-mono font-bold text-white">
-                    <div>
-                      Hedef: <span className="text-[#f5c242]">${valuation.targetPrice12mUsd.toFixed(2)}</span>
-                    </div>
-                    <div className="text-slate-300">
-                      Taban: <span className="text-rose-300">${valuation.bearPriceUsd.toFixed(2)}</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="bg-[#161a23] border border-[#2a3140] rounded-lg p-3.5 space-y-1">
-                  <div className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
-                    EVA &amp; Sahip FCF
-                  </div>
-                  <div className="text-xs sm:text-sm font-mono font-bold text-white">
-                    <div>
-                      EVA:{' '}
-                      <span
-                        className={
-                          (forensic.evaSpreadPct ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                        }
-                      >
-                        {forensic.evaSpreadPct !== null
-                          ? `${forensic.evaSpreadPct >= 0 ? '+' : ''}${forensic.evaSpreadPct.toFixed(1)} puan`
-                          : '—'}
-                      </span>
-                    </div>
-                    <div className="text-slate-300">
-                      Sahip FCF: {fmtUsdCompact(sbcAndYield.fcfSbcAdjustedUsd)}
-                    </div>
-                  </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                  {bundle.filings.slice(0, 4).map((f) => (
+                    <a
+                      key={f.accessionNumber}
+                      href={f.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="p-3 rounded-xl bg-[#11141c] hover:bg-[#19202e] border border-[#252b38] flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                            {f.form}
+                          </span>
+                          <span className="text-xs font-mono text-slate-400">{f.filingDate}</span>
+                        </div>
+                        <div className="text-xs text-slate-200 truncate mt-1">
+                          {f.description || f.primaryDocument}
+                        </div>
+                      </div>
+                      <ExternalLink className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                    </a>
+                  ))}
                 </div>
               </div>
-
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                {valuation.finalDecision === 'AL'
-                  ? `${profile.ticker} hissesinde güncel $${valuation.currentPriceUsd.toFixed(
-                      2
-                    )} seviyesi ile $${valuation.bearPriceUsd.toFixed(
-                      2
-                    )} stres tabanı arasındaki bölge kademeli biriktirme alanıdır. 12 aylık $${valuation.targetPrice12mUsd.toFixed(
-                      2
-                    )} hedef değere yakınsama sürecinde çeyreklik 10-Q bilançolarında SBC-düzeltmeli sahip nakit akışı korundukça pozisyon taşınmalıdır.`
-                  : valuation.finalDecision === 'ALMA'
-                  ? `${profile.ticker} için değerleme primi ve/veya adli denetim bulguları (EVA: ${
-                      forensic.evaSpreadPct?.toFixed(1) ?? '—'
-                    } puan) nedeniyle sermaye koruma disiplini önceliklidir; fiyat emniyet marjı bölgesine çekilene kadar temkinli kalınmalıdır.`
-                  : `${profile.ticker} hissesinde yeni agresif alım yerine mevcut ağırlığın korunması ve izleme listesinde tutulması uygundur; pozisyon artışı için fiyatın $${valuation.bearPriceUsd.toFixed(
-                      2
-                    )} tabanına yaklaşması veya FCF dönüşümünün hızlanması beklenmelidir.`}
-              </p>
-            </div>
+            )}
           </section>
 
           {/* ----------------------------------------------------------------------- */}

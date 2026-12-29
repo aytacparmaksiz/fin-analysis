@@ -430,6 +430,7 @@ export default function UsCockpit({
 
   // Yeni Analiz input state
   const [inputTicker, setInputTicker] = useState('');
+  const [listDecisionFilter, setListDecisionFilter] = useState<'ALL' | 'AL' | 'NÖTR' | 'ALMA'>('ALL');
 
   // Hisse Tarama (Leaderboard) state
   const [screenerSearch, setScreenerSearch] = useState('');
@@ -722,6 +723,26 @@ export default function UsCockpit({
     const isPort = activeView === 'portfolio';
     const targetList = isPort ? portfolioTickers : favoriteTickers;
     const title = isPort ? 'ABD Portföyüm' : 'ABD Favori Listem';
+    const analyzedInList = targetList
+      .map((tk) => latestUniqueReports.find((r) => r.ticker === tk))
+      .filter((r): r is UsSavedReport => Boolean(r));
+    const avgScore =
+      analyzedInList.length > 0
+        ? Math.round(analyzedInList.reduce((acc, r) => acc + r.score, 0) / analyzedInList.length)
+        : null;
+    const avgUpside =
+      analyzedInList.length > 0
+        ? analyzedInList.reduce((acc, r) => acc + r.upsidePct, 0) / analyzedInList.length
+        : null;
+    const alCount = analyzedInList.filter((r) => r.decision === 'AL').length;
+    const notrCount = analyzedInList.filter((r) => r.decision === 'NÖTR').length;
+    const almaCount = analyzedInList.filter((r) => r.decision === 'ALMA').length;
+    const filteredList =
+      listDecisionFilter === 'ALL'
+        ? targetList
+        : targetList.filter(
+            (tk) => latestUniqueReports.find((r) => r.ticker === tk)?.decision === listDecisionFilter
+          );
 
     return (
       <div className="max-w-[1400px] mx-auto w-full p-3 sm:p-6 space-y-4">
@@ -736,12 +757,70 @@ export default function UsCockpit({
               {title} ({targetList.length})
             </h1>
           </div>
+
+          {targetList.length > 0 && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {(['ALL', 'AL', 'NÖTR', 'ALMA'] as const).map((dec) => (
+                <button
+                  key={dec}
+                  type="button"
+                  onClick={() => setListDecisionFilter(dec)}
+                  className={`px-3 py-1 rounded-lg text-xs font-mono font-bold border transition cursor-pointer ${
+                    listDecisionFilter === dec
+                      ? 'bg-[#f5c242]/20 text-[#f5c242] border-[#f5c242]/40'
+                      : 'bg-[#161a23] text-slate-400 hover:text-white border-[#252b38]'
+                  }`}
+                >
+                  {dec === 'ALL' ? 'TÜMÜ' : dec}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {targetList.length === 0 ? (
+        {analyzedInList.length > 0 && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
+            <div className="bg-[#131720] border border-[#232936] rounded-xl p-3">
+              <div className="text-slate-400 font-sans">Takip / Analiz Edilen</div>
+              <div className="text-base font-black text-white mt-0.5">
+                {targetList.length} / {analyzedInList.length}
+              </div>
+            </div>
+            <div className="bg-[#131720] border border-[#232936] rounded-xl p-3">
+              <div className="text-slate-400 font-sans">Ortalama Skor</div>
+              <div className="text-base font-black text-[#f5c242] mt-0.5">
+                {avgScore !== null ? `${avgScore}/100` : '—'}
+              </div>
+            </div>
+            <div className="bg-[#131720] border border-[#232936] rounded-xl p-3">
+              <div className="text-slate-400 font-sans">Ort. 12A Potansiyel</div>
+              <div
+                className={`text-base font-black mt-0.5 ${
+                  (avgUpside ?? 0) >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                }`}
+              >
+                {avgUpside !== null ? `${avgUpside >= 0 ? '+' : ''}%${avgUpside.toFixed(1)}` : '—'}
+              </div>
+            </div>
+            <div className="bg-[#131720] border border-[#232936] rounded-xl p-3">
+              <div className="text-slate-400 font-sans">Karar Dağılımı</div>
+              <div className="text-sm font-bold text-white mt-1">
+                <span className="text-emerald-400">{alCount} AL</span> •{' '}
+                <span className="text-amber-300">{notrCount} NÖTR</span> •{' '}
+                <span className="text-rose-400">{almaCount} ALMA</span>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {filteredList.length === 0 ? (
           <div className="rounded-2xl bg-[#131720] border border-[#232936] p-8 text-center space-y-3">
             <div className="text-sm font-bold text-slate-200">
-              {isPort ? 'ABD portföyünüzde henüz hisse bulunmuyor' : 'ABD favori listeniz henüz boş'}
+              {targetList.length === 0
+                ? isPort
+                  ? 'ABD portföyünüzde henüz hisse bulunmuyor'
+                  : 'ABD favori listeniz henüz boş'
+                : 'Seçili karar filtresine uyan hisse bulunamadı'}
             </div>
             <p className="text-xs text-slate-400">
               Şirket analiz ekranındaki {isPort ? '+ Portföy' : '★ İzle'} butonunu kullanarak hisseleri buraya ekleyebilirsiniz.
@@ -749,7 +828,7 @@ export default function UsCockpit({
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            {targetList.map((tk) => {
+            {filteredList.map((tk) => {
               const rep = latestUniqueReports.find((r) => r.ticker === tk);
               const q = overview?.quotesMap?.[tk];
               const price = rep?.priceUsd ?? q?.price ?? null;
