@@ -1042,10 +1042,19 @@ export default function UsAnalysisView({
                       ? 'UYARI'
                       : 'DENGELİ';
 
+                  const topBorderCls =
+                    p.status === 'STRONG'
+                      ? 'border-t-emerald-500/70'
+                      : p.status === 'CRITICAL'
+                      ? 'border-t-rose-500/70'
+                      : p.status === 'WARNING'
+                      ? 'border-t-amber-500/70'
+                      : 'border-t-slate-500/60';
+
                   return (
                     <div
                       key={p.id}
-                      className="p-3.5 rounded-xl bg-[#11141c] border border-[#252b38] flex flex-col justify-between gap-2 min-w-0"
+                      className={`p-3.5 rounded-xl bg-[#1d222e] border border-[#323a4b] border-t-2 ${topBorderCls} flex flex-col justify-between gap-2 min-w-0`}
                     >
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="text-xs font-mono font-bold text-slate-400 truncate">
@@ -1058,7 +1067,7 @@ export default function UsAnalysisView({
                       <div className="font-mono text-xs sm:text-sm font-bold text-white truncate">
                         {p.metrics[0]?.label}: {p.metrics[0]?.value}
                       </div>
-                      <div className="flex items-center justify-between text-xs font-mono text-slate-400 pt-1.5 border-t border-[#1e232e] gap-2">
+                      <div className="flex items-center justify-between text-xs font-mono text-slate-400 pt-1.5 border-t border-[#2c3445] gap-2">
                         <span className="truncate">{p.metrics[1]?.label}:</span>
                         <span className="font-bold text-slate-200 shrink-0">
                           {p.metrics[1]?.value}
@@ -1348,7 +1357,9 @@ export default function UsAnalysisView({
                   type="button"
                   onClick={() => setChartMode('quarterly')}
                   className={`px-3 py-1 rounded-md transition cursor-pointer ${
-                    chartMode === 'quarterly' ? 'bg-[#252c3b] text-white' : 'text-slate-400 hover:text-white'
+                    chartMode === 'quarterly'
+                      ? 'bg-[#242b3a] text-[#f5c242] border border-[#f5c242]/35'
+                      : 'text-slate-400 hover:text-white border border-transparent'
                   }`}
                 >
                   Çeyreklik
@@ -1357,7 +1368,9 @@ export default function UsAnalysisView({
                   type="button"
                   onClick={() => setChartMode('annual')}
                   className={`px-3 py-1 rounded-md transition cursor-pointer ${
-                    chartMode === 'annual' ? 'bg-[#252c3b] text-white' : 'text-slate-400 hover:text-white'
+                    chartMode === 'annual'
+                      ? 'bg-[#242b3a] text-[#f5c242] border border-[#f5c242]/35'
+                      : 'text-slate-400 hover:text-white border border-transparent'
                   }`}
                 >
                   Yıllık (FY)
@@ -1366,7 +1379,9 @@ export default function UsAnalysisView({
             </div>
 
             {/* 1.1 Üçlü Temel Çubuk Grafik */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-3">
+              <div className="text-base font-bold text-white">1.1 Temel Büyüklükler</div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
               {[
                 { key: 'revenueB', title: chartMode === 'quarterly' ? 'Çeyreklik Satışlar ($B)' : 'Yıllık Satışlar ($B)' },
                 {
@@ -1411,6 +1426,7 @@ export default function UsAnalysisView({
                   </div>
                 </div>
               ))}
+              </div>
             </div>
 
             {/* 1.2 Kârlılık ve Marj Trendleri (6'lı Sparkline) */}
@@ -1430,6 +1446,8 @@ export default function UsAnalysisView({
                     .filter((v): v is number => v !== null && Number.isFinite(v));
                   const latest = vals.length > 0 ? vals[vals.length - 1] : null;
                   const first = vals.length > 0 ? vals[0] : null;
+                  const delta =
+                    latest !== null && first !== null && vals.length >= 2 ? latest - first : null;
                   const isGood =
                     latest !== null && first !== null
                       ? m.invertGood
@@ -1445,9 +1463,17 @@ export default function UsAnalysisView({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-sm font-bold text-white truncate">{m.title}</span>
-                        <span className="font-mono text-sm font-bold shrink-0" style={{ color }}>
-                          {latest !== null ? `%${latest.toFixed(1)}` : '—'}
-                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {delta !== null && (
+                            <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#1d222e] border border-[#323a4b] text-slate-300">
+                              {delta >= 0 ? '+' : ''}
+                              {delta.toFixed(1)}p
+                            </span>
+                          )}
+                          <span className="font-mono text-sm font-bold" style={{ color }}>
+                            {latest !== null ? `%${latest.toFixed(1)}` : '—'}
+                          </span>
+                        </div>
                       </div>
                       <div className="h-24 w-full">
                         {vals.length > 0 ? (
@@ -1926,67 +1952,148 @@ export default function UsAnalysisView({
               </h2>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              {[
-                {
-                  label: 'F/K (TTM)',
-                  val: valuation.multiples.peTtm ? `${valuation.multiples.peTtm}x` : '—',
-                  sub: valuation.multiples.benchmarkPe > 0 ? `Sektör: ${valuation.multiples.benchmarkPe}x` : '—',
-                },
-                {
-                  label: 'İleri F/K (Fwd)',
-                  val: valuation.multiples.forwardPe ? `${valuation.multiples.forwardPe}x` : '—',
-                  sub: 'Gelecek 12A EPS',
-                },
-                {
-                  label: isBankOrIns ? 'PD/DD (P/B)' : 'FD/FAVÖK',
-                  val: isBankOrIns
-                    ? valuation.multiples.pb
-                      ? `${valuation.multiples.pb}x`
-                      : '—'
-                    : valuation.multiples.evToEbitda
-                    ? `${valuation.multiples.evToEbitda}x`
-                    : '—',
-                  sub: isBankOrIns
-                    ? `Sektör: ${valuation.multiples.benchmarkPb ?? 1.5}x`
-                    : `Sektör: ${valuation.multiples.benchmarkEvToEbitda}x`,
-                },
-                {
-                  label: isReit ? 'P/FFO' : 'FD / Satışlar',
-                  val: isReit
-                    ? valuation.multiples.pToFfo
-                      ? `${valuation.multiples.pToFfo}x`
-                      : '—'
-                    : valuation.multiples.evToSales
-                    ? `${valuation.multiples.evToSales}x`
-                    : '—',
-                  sub: isReit ? `Sektör: ${valuation.multiples.benchmarkPFfo ?? 16}x` : 'EV / Revenue',
-                },
-                {
-                  label: 'PD / DD (P/B)',
-                  val: valuation.multiples.pb ? `${valuation.multiples.pb}x` : '—',
-                  sub: `Sektör: ${valuation.multiples.benchmarkPb ?? '—'}x`,
-                },
-                {
-                  label: 'SBC-Adj FCF Verimi',
-                  val:
-                    valuation.multiples.sbcAdjFcfYieldPct !== null
-                      ? `%${valuation.multiples.sbcAdjFcfYieldPct.toFixed(2)}`
+            <div className="space-y-3">
+              <div className="text-base font-bold text-white">3.1 Temel Değerleme Çarpanları</div>
+              {(() => {
+                const getMultipleBadge = (
+                  actual: number | null | undefined,
+                  bench: number | null | undefined
+                ) => {
+                  if (!actual || actual <= 0 || !bench || bench <= 0) return null;
+                  if (actual <= bench * 0.9) {
+                    return {
+                      text: 'İskontolu',
+                      cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+                    };
+                  }
+                  if (actual >= bench * 1.15) {
+                    return {
+                      text: 'Primli',
+                      cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+                    };
+                  }
+                  return {
+                    text: 'Sektöre Yakın',
+                    cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+                  };
+                };
+
+                const bankRoe = valuation.duPont?.roePct ?? null;
+                const multipleCards = [
+                  {
+                    label: 'F/K (TTM)',
+                    val: valuation.multiples.peTtm ? `${valuation.multiples.peTtm}x` : '—',
+                    sub:
+                      valuation.multiples.benchmarkPe > 0
+                        ? `Sektör: ${valuation.multiples.benchmarkPe}x`
+                        : '—',
+                    badge: getMultipleBadge(
+                      valuation.multiples.peTtm,
+                      valuation.multiples.benchmarkPe
+                    ),
+                  },
+                  {
+                    label: 'İleri F/K (Fwd)',
+                    val: valuation.multiples.forwardPe ? `${valuation.multiples.forwardPe}x` : '—',
+                    sub: 'Gelecek 12A EPS',
+                    badge: null,
+                  },
+                  isBankOrIns
+                    ? {
+                        label: 'Özsermaye Kârlılığı (ROE)',
+                        val: bankRoe !== null ? `%${bankRoe.toFixed(1)}` : '—',
+                        sub: `Sermaye Maliyeti (Ke): %${wacc.costOfEquityPct.toFixed(1)}`,
+                        badge:
+                          bankRoe !== null
+                            ? bankRoe >= wacc.costOfEquityPct
+                              ? {
+                                  text: 'Değer Yaratıyor',
+                                  cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+                                }
+                              : {
+                                  text: 'Ke Altında',
+                                  cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+                                }
+                            : null,
+                      }
+                    : {
+                        label: 'FD/FAVÖK',
+                        val: valuation.multiples.evToEbitda
+                          ? `${valuation.multiples.evToEbitda}x`
+                          : '—',
+                        sub: `Sektör: ${valuation.multiples.benchmarkEvToEbitda}x`,
+                        badge: getMultipleBadge(
+                          valuation.multiples.evToEbitda,
+                          valuation.multiples.benchmarkEvToEbitda
+                        ),
+                      },
+                  {
+                    label: isReit ? 'P/FFO' : 'FD / Satışlar',
+                    val: isReit
+                      ? valuation.multiples.pToFfo
+                        ? `${valuation.multiples.pToFfo}x`
+                        : '—'
+                      : valuation.multiples.evToSales
+                      ? `${valuation.multiples.evToSales}x`
                       : '—',
-                  sub: `ABD 10Y: %${wacc.riskFreeRatePct.toFixed(2)}`,
-                },
-              ].map((card) => (
-                <div
-                  key={card.label}
-                  className="bg-[#161a23] border border-[#2a3140] rounded-xl p-3.5 space-y-1 min-w-0"
-                >
-                  <div className="text-xs text-slate-400 truncate">{card.label}</div>
-                  <div className="text-base sm:text-lg font-mono font-black text-white">
-                    {card.val}
+                    sub: isReit
+                      ? `Sektör: ${valuation.multiples.benchmarkPFfo ?? 16}x`
+                      : 'EV / Revenue',
+                    badge: isReit
+                      ? getMultipleBadge(
+                          valuation.multiples.pToFfo,
+                          valuation.multiples.benchmarkPFfo ?? 16
+                        )
+                      : null,
+                  },
+                  {
+                    label: 'PD / DD (P/B)',
+                    val: valuation.multiples.pb ? `${valuation.multiples.pb}x` : '—',
+                    sub: `Sektör: ${valuation.multiples.benchmarkPb ?? '—'}x`,
+                    badge: getMultipleBadge(
+                      valuation.multiples.pb,
+                      valuation.multiples.benchmarkPb
+                    ),
+                  },
+                  {
+                    label: 'SBC-Adj FCF Verimi',
+                    val:
+                      valuation.multiples.sbcAdjFcfYieldPct !== null
+                        ? `%${valuation.multiples.sbcAdjFcfYieldPct.toFixed(2)}`
+                        : '—',
+                    sub: `ABD 10Y: %${wacc.riskFreeRatePct.toFixed(2)}`,
+                    badge: null,
+                  },
+                ];
+
+                return (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    {multipleCards.map((card) => (
+                      <div
+                        key={card.label}
+                        className="bg-[#1d222e] border border-[#323a4b] rounded-xl p-4 space-y-1.5 min-w-0 flex flex-col justify-between"
+                      >
+                        <div className="text-xs text-slate-400 truncate">{card.label}</div>
+                        <div className="text-base sm:text-lg font-mono font-black text-white">
+                          {card.val}
+                        </div>
+                        <div className="flex items-center justify-between gap-1.5 flex-wrap">
+                          <span className="text-[11px] font-mono text-slate-400 truncate">
+                            {card.sub}
+                          </span>
+                          {card.badge && (
+                            <span
+                              className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border shrink-0 ${card.badge.cls}`}
+                            >
+                              {card.badge.text}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                  <div className="text-xs font-mono text-slate-500 truncate">{card.sub}</div>
-                </div>
-              ))}
+                );
+              })()}
             </div>
 
             {analyzedPeers.length > 0 && (
@@ -2038,8 +2145,18 @@ export default function UsAnalysisView({
                           ? `%${sbcAndYield.totalShareholderYieldPct.toFixed(2)}`
                           : '—'}
                       </td>
-                      <td className="p-2.5 text-center font-bold text-white">
-                        {valuation.finalDecision} ({valuation.score})
+                      <td className="p-2.5 text-center">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
+                            valuation.finalDecision === 'AL'
+                              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                              : valuation.finalDecision === 'ALMA'
+                              ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                              : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                          }`}
+                        >
+                          {valuation.finalDecision} ({valuation.score})
+                        </span>
                       </td>
                     </tr>
                     {analyzedPeers.map((peer) => (
@@ -2072,8 +2189,18 @@ export default function UsAnalysisView({
                             ? `%${peer.totalShareholderYieldPct.toFixed(2)}`
                             : '—'}
                         </td>
-                        <td className="p-2.5 text-center font-bold text-white">
-                          {peer.decision} ({peer.score})
+                        <td className="p-2.5 text-center">
+                          <span
+                            className={`inline-block px-2 py-0.5 rounded border text-[11px] font-bold ${
+                              peer.decision === 'AL'
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : peer.decision === 'ALMA'
+                                ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                            }`}
+                          >
+                            {peer.decision} ({peer.score})
+                          </span>
                         </td>
                       </tr>
                     ))}
