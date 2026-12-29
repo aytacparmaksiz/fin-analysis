@@ -1144,20 +1144,27 @@ export default function UsAnalysisView({
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
-                    <div className="md:col-span-5 flex flex-col items-center justify-center">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                    <div className="lg:col-span-6 p-3 sm:p-6 bg-[#1d222e] rounded-2xl border border-[#323a4b] relative min-h-[260px] sm:min-h-[340px] flex flex-col items-center justify-center">
                       <UsSnowflakeRadar
                         axes={snowflake.axes}
                         ticker={profile.ticker}
-                        size={220}
+                        size={350}
                         onSelectSection={(secId) => scrollToSection(secId as UsReportSectionId)}
                         showLabels={true}
                       />
                     </div>
 
-                    <div className="md:col-span-7 space-y-3">
+                    <div className="lg:col-span-6 flex flex-col justify-between gap-2.5">
                       {sfAxesList.map((item) => {
                         const pct = Math.round((item.axis.score / item.axis.maxScore) * 100);
+                        const axisTier =
+                          item.axis.score >= 5
+                            ? { label: 'Mükemmel', dotClass: 'bg-emerald-400', textClass: 'text-emerald-400', barColor: '#10b981' }
+                            : item.axis.score >= 3
+                            ? { label: 'Dengeli', dotClass: 'bg-amber-400', textClass: 'text-amber-400', barColor: '#f5c242' }
+                            : { label: 'Riskli', dotClass: 'bg-rose-400', textClass: 'text-rose-400', barColor: '#f43f5e' };
+                        const topCheck = item.axis.checks[0];
                         return (
                           <button
                             key={item.key}
@@ -1166,20 +1173,36 @@ export default function UsAnalysisView({
                               setSelectedSnowflakeFilter(item.key);
                               setShowSnowflakeChecklist(true);
                             }}
-                            className="w-full text-left bg-[#11141c] hover:bg-[#191f2c] border border-[#252b38] rounded-xl p-3 space-y-1.5 transition cursor-pointer"
+                            className="w-full text-left bg-[#1d222e] hover:bg-[#242b3a] border border-[#323a4b] rounded-xl p-3 space-y-1.5 transition cursor-pointer"
                           >
-                            <div className="flex items-center justify-between text-xs font-mono">
-                              <span className="font-sans font-bold text-white">{item.axis.label}</span>
-                              <span className="font-bold text-[#f5c242]">
-                                {item.axis.score}/{item.axis.maxScore}
-                              </span>
+                            <div className="flex items-center justify-between gap-2 text-xs font-mono">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className={`w-2 h-2 rounded-full shrink-0 ${axisTier.dotClass}`} />
+                                <span className="font-sans font-bold text-white truncate">{item.axis.label}</span>
+                              </div>
+                              <div className="flex items-center gap-2 shrink-0">
+                                <span className={`text-[11px] font-bold ${axisTier.textClass}`}>
+                                  {axisTier.label}
+                                </span>
+                                <span className="font-bold text-slate-200">
+                                  {item.axis.score}/{item.axis.maxScore}
+                                </span>
+                              </div>
                             </div>
-                            <div className="w-full h-1.5 bg-[#1e2432] rounded-full overflow-hidden">
+                            <div className="w-full h-1.5 bg-[#12161f] rounded-full overflow-hidden">
                               <div
                                 className="h-full rounded-full transition-all"
-                                style={{ width: `${pct}%`, backgroundColor: sfColor }}
+                                style={{ width: `${pct}%`, backgroundColor: axisTier.barColor }}
                               />
                             </div>
+                            {topCheck && (
+                              <div className="text-[11px] text-slate-400 truncate">
+                                <span className={topCheck.passed ? 'text-emerald-400 font-bold mr-1' : 'text-rose-400 font-bold mr-1'}>
+                                  {topCheck.passed ? '✓' : '✗'}
+                                </span>
+                                {topCheck.detail}
+                              </div>
+                            )}
                           </button>
                         );
                       })}
@@ -1238,13 +1261,13 @@ export default function UsAnalysisView({
                                 {axisLabel}
                               </span>
                               <span
-                                className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded ${
+                                className={`text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${
                                   check.passed
-                                    ? 'bg-emerald-500/15 text-emerald-400'
-                                    : 'bg-rose-500/15 text-rose-400'
+                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                                    : 'bg-rose-500/20 text-rose-300 border-rose-500/30'
                                 }`}
                               >
-                                {check.passed ? 'GEÇTİ' : 'KALDI'}
+                                {check.passed ? '✓ Geçti' : '✗ Geçmedi'}
                               </span>
                             </div>
                             <div className="text-xs font-bold text-white mb-1">{check.label}</div>
@@ -1254,6 +1277,52 @@ export default function UsAnalysisView({
                       </div>
                     </div>
                   )}
+
+                  {(() => {
+                    const topStrengths = (
+                      thesis?.strengths?.length
+                        ? thesis.strengths
+                        : allChecks.filter((c) => c.check.passed).map((c) => `${c.axisLabel}: ${c.check.detail}`)
+                    ).slice(0, 3);
+                    const topRisks = (
+                      thesis?.bearCaseRisks?.length
+                        ? thesis.bearCaseRisks
+                        : allChecks.filter((c) => !c.check.passed).map((c) => `${c.axisLabel}: ${c.check.detail}`)
+                    ).slice(0, 3);
+                    return (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+                        <div className="p-4 rounded-xl bg-[#111c17] border border-emerald-500/25 space-y-2.5">
+                          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider font-mono text-emerald-400">
+                            <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                            Öne Çıkan Güçlü Yönler
+                          </div>
+                          <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
+                            {topStrengths.map((item, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span className="text-emerald-400 font-bold mt-0.5">✓</span>
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
+                        <div className="p-4 rounded-xl bg-[#1c1811] border border-amber-500/25 space-y-2.5">
+                          <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider font-mono text-amber-400">
+                            <span className="w-2 h-2 rounded-full bg-amber-400" />
+                            Dikkat Edilmesi Gereken Riskler
+                          </div>
+                          <ul className="space-y-1.5 text-xs text-slate-300 leading-relaxed">
+                            {topRisks.map((item, idx) => (
+                              <li key={idx} className="flex items-start gap-2">
+                                <span className="text-amber-400 font-bold mt-0.5">!</span>
+                                <span>{item}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })()}
