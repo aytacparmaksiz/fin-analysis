@@ -140,6 +140,44 @@ export interface UsForensicPillar {
   metrics: { label: string; value: string; note?: string }[];
 }
 
+export interface UsEarningsQualityAudit {
+  ocfToNetIncomePct: number | null;
+  ownerFcfToNetIncomePct: number | null;
+  sloanAccrualRatioPct: number | null;
+  sloanStatus: 'CASH_BACKED' | 'NORMAL' | 'ACCRUAL_RISK';
+  verdictLabel: 'OLUMLU' | 'TEMKİNLİ' | 'OLUMSUZ';
+  summary: string;
+}
+
+export interface UsStructuralCheckItem {
+  id: string;
+  title: string;
+  status: 'PASS' | 'WARN' | 'FAIL';
+  metricValue: string;
+  detail: string;
+}
+
+export interface UsPiotroskiBreakdown {
+  total: number | null;
+  profitability: number;
+  leverageLiquidity: number;
+  efficiency: number;
+  checks: Array<{ label: string; passed: boolean }>;
+}
+
+export interface UsScorecardItem {
+  category: string;
+  score: number;
+  maxScore: 25;
+  reason: string;
+}
+
+export interface UsValueDrivers {
+  revenueGrowth: { valuePct: number; bearPct: number; bullPct: number; note: string };
+  operatingMargin: { valuePct: number; sbcPct: number | null; ownerFcfMarginPct: number | null; note: string };
+  capitalAndMultiple: { waccPct: number; targetMultipleLabel: string; note: string };
+}
+
 export interface UsForensic4PillarAudit {
   pillars: UsForensicPillar[];
   roicPct: number | null;
@@ -151,7 +189,10 @@ export interface UsForensic4PillarAudit {
   goodwillToAssetsPct: number | null;
   netDebtToEbitda: number | null;
   piotroskiScore: number | null;
+  piotroskiBreakdown?: UsPiotroskiBreakdown;
   altmanZScore: number | null;
+  earningsQuality?: UsEarningsQualityAudit;
+  structuralChecks?: UsStructuralCheckItem[];
   isValueTrap: boolean;
   valueTrapSeverity: 'NONE' | 'MODERATE' | 'HIGH' | 'CRITICAL';
   bearCaseRisks: string[]; // Mandatory >= 3 concrete numeric risks
@@ -232,6 +273,8 @@ export interface UsValuationResult {
   dcfSummary?: UsDcfSummary | null;
   probabilistic?: UsProbabilisticEdge;
   duPont?: UsDuPontBreakdown;
+  scorecard?: UsScorecardItem[];
+  drivers?: UsValueDrivers;
   multiples: {
     peTtm: number | null;
     forwardPe: number | null;

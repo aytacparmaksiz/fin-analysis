@@ -197,6 +197,11 @@ describe('US 30-Point Snowflake, Investment Thesis & UI/UX Invariants', () => {
     assert.ok(usHeader.includes('onMarkNotificationsRead(visibleNotifications.map((n) => n.id))'));
     assert.ok(usPage.includes('fv_us_read_notifications_v1'));
 
+    // 2B. Verify Yatırım Temaları tab & BIST-parity Section 8.2 card exist in US UI
+    assert.ok(usHeader.includes("'themes'") && usHeader.includes('Yatırım Temaları'));
+    const usAnalysisView = fs.readFileSync(path.join(root, 'app', 'us', 'components', 'us-analysis-view.tsx'), 'utf8');
+    assert.ok(usAnalysisView.includes('8.2 Karar ve Portföy Özeti'));
+
     // 3. Isolated US localStorage keys and zero AI-buzzword bloat in app/us UI components
     for (const key of [
       'fv_us_reports_v1',

@@ -99,24 +99,38 @@ export async function POST(req: Request) {
       annualHistory: bundle.annualHistory.slice(-4),
     };
 
-    const systemInstruction = `Sen Wall Street standartlarında çalışan kıdemli bir ABD Hisse Senedi (NYSE/NASDAQ) Kurumsal Analistisin.
-Görevin: Verilen SEC EDGAR XBRL (US GAAP), Nominal USD WACC, SBC-Düzeltmeli FCF, Hissedar Getirisi (Buyback + Temettü) ve 4 Boyutlu Adli Matris verilerine dayanarak Türkçe, sade, rakamsal ve kurumsal bir değerleme raporu yazmak.
+    const precomputedScorecard = (bundle.valuation.scorecard || [])
+      .map((s) => `| ${s.category} | ${s.score} | ${s.maxScore} | ${s.reason} |`)
+      .join('\n');
+
+    const systemInstruction = `Sen Goldman Sachs ve Morgan Stanley standartlarında çalışan kıdemli bir ABD Hisse Senedi (NYSE/NASDAQ) Kurumsal Araştırma Analistisin.
+Görevin: Verilen SEC EDGAR XBRL (US GAAP), Nominal USD WACC, SBC-Düzeltmeli FCF, Sloan Tahakkuk Oranı, DuPont ve 4 Boyutlu Adli Matris verilerine dayanarak Türkçe, sade, rakamsal ve kurumsal bir değerleme raporu yazmak.
+HER BÖLÜMDE MUTLAKA ANALİTİK HÜKÜM (OLUMLU / TEMKİNLİ / OLUMSUZ) VER: Yalnızca ham rakam yazıp bırakma.
 
 KESİN KURALLAR:
-1. Raporu TAM OLARAK aşağıdaki 7 Romen rakamlı başlıkla üret (ek giriş/çıkış cümlesi veya selamlama yazma):
-## I. Yönetici Özeti ve Değerleme Kararı
-## II. Gelir Tablosu, Marj Dinamikleri ve Büyüme Kalitesi
-## III. Sermaye Verimliliği, Nominal USD WACC ve EVA Analizi
-## IV. Nakit Akışı Ayrıştırması ve SBC (Hisse Bazlı Ödeme) Denetimi
-## V. Bilanço Sağlığı, Kaldıraç ve Likidite Yapısı
-## VI. İçsel Değerleme Modeli, Çarpanlar ve Senaryo Analizi
-## VII. Kırmızı Takım — Ayı Senaryosu ve Tezi Bozan Riskler
-2. SADECE ABD piyasaları (NYSE/NASDAQ), USD ($), SEC 10-K/10-Q/8-K, US GAAP, ABD 10Y Hazine Tahvili ve Nominal USD WACC çerçevesinde yaz.
-3. Çıktıda verilen deterministik sayıları, PV İçsel Değeri ($${bundle.valuation.pvFairValueUsd.toFixed(2)}), 12A Hedef Fiyatı ($${bundle.valuation.targetPrice12mUsd.toFixed(2)}), Skoru (${bundle.valuation.score}/100) ve Nihai Kararı (${bundle.valuation.finalDecision}) AYNEN koru; asla değiştirme.
-4. "VII. Kırmızı Takım" altında en az 3 somut, sayısal ayı senaryosu gerekçesi sun.
-5. Asla kendinden bahsetme, gereksiz sıfat veya süslü laf kalabalığı yapma; doğrudan soğuk finansal analiz sun.`;
+1. Raporu TAM OLARAK aşağıdaki 6 Romen rakamlı başlık ve kapanış bloğuyla üret (ek selamlama veya YZ'ye özgü cümleler yazma):
+## I. YÖNETİCİ ÖZETİ VE YATIRIM TEZİ
+## II. KÂR KALİTESİ VE NAKİT AKIŞI TEŞHİSİ (OCF, Sloan Oranı ve SBC-Düzeltmeli FCF)
+## III. SEKTÖREL REKABET VE DU PONT ANALİZİ (5 Aşamalı ROE Ayrıştırması)
+## IV. SERMAYE MALİYETİ (NOMİNAL USD WACC) VE DEĞERLEME MODELİ (ROIC vs. USD WACC)
+## V. DEĞER SÜRÜCÜLERİ, OPERASYONEL KALDIRAÇ VE HASSASİYET ANALİZİ
+## VI. YATIRIM RİSKLERİ, PUANLAMA KARNESİ, KATALİZÖRLER VE NİHAİ KARAR
 
-    const cacheKey = `us_report_v2_${ticker}_${computeContentHash(JSON.stringify(promptPayload))}`;
+2. VI. bölümde aşağıdaki hazır 4x25 puanlama tablosunu AYNEN kullan, ardından en az 3 somut sayısal Kırmızı Takım riski yaz ve raporu tam olarak şu 4 satırla bitir:
+| Metrik | Puan | Max | Gerekçe |
+| :--- | :--- | :--- | :--- |
+${precomputedScorecard}
+| **Toplam Puan** | **${bundle.valuation.score}** | **100** | ${bundle.valuation.finalDecision} kararı |
+
+### Analist Kararı: ${bundle.valuation.finalDecision}
+**Yatırım Tezi:** ...
+**Kilit Katalizörler:** ...
+**Riskler & Emniyet Marjı:** ...
+
+3. SADECE ABD piyasaları (NYSE/NASDAQ), USD ($), SEC 10-K/10-Q/8-K, US GAAP, ABD 10Y Hazine Tahvili ve Nominal USD WACC çerçevesinde yaz.
+4. Deterministik sayıları (PV: $${bundle.valuation.pvFairValueUsd.toFixed(2)}, 12A Hedef: $${bundle.valuation.targetPrice12mUsd.toFixed(2)}, Skor: ${bundle.valuation.score}/100, Karar: ${bundle.valuation.finalDecision}) AYNEN koru.`;
+
+    const cacheKey = `us_report_v3_${ticker}_${computeContentHash(JSON.stringify(promptPayload))}`;
 
     try {
       const llmRes = await generateWithRateLimitAndBackoff({
@@ -134,7 +148,12 @@ KESİN KURALLAR:
       });
 
       const reportText = (llmRes?.text || '').trim();
-      if (reportText.length > 350 && reportText.includes('## I.') && reportText.includes('## VII.')) {
+      if (
+        reportText.length > 350 &&
+        reportText.includes('## I.') &&
+        reportText.includes('## VI.') &&
+        reportText.includes('Analist Kararı:')
+      ) {
         return NextResponse.json({
           success: true,
           ticker,

@@ -1,9 +1,10 @@
 'use client';
 
 import React from 'react';
-import { SlidersHorizontal } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, XCircle, SlidersHorizontal } from 'lucide-react';
 import type {
   UsConsensusSnapshot,
+  UsForensic4PillarAudit,
   UsValuationResult,
   UsWaccBreakdown,
 } from '@/lib/us/types';
@@ -11,12 +12,14 @@ import type {
 interface UsValuationCardProps {
   valuation: UsValuationResult;
   wacc: UsWaccBreakdown;
+  forensic?: UsForensic4PillarAudit;
   consensus?: UsConsensusSnapshot | null;
 }
 
 export default function UsValuationCard({
   valuation,
   wacc,
+  forensic,
   consensus,
 }: UsValuationCardProps) {
   const { sensitivityMatrix: mat, dcfSummary: dcf, probabilistic: prob } = valuation;
@@ -378,6 +381,277 @@ export default function UsValuationCard({
           </table>
         </div>
       </div>
+
+      {/* 4.3 Gelecek Büyüme & Değer Sürücüleri */}
+      {valuation.drivers && (
+        <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#282d37] pb-3">
+            <h3 className="text-base font-bold text-white">4.3 Gelecek Büyüme &amp; Değer Sürücüleri</h3>
+            <span className="text-xs font-mono text-slate-400">US GAAP Baz Model Varsayımları</span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-4 space-y-1.5">
+              <div className="text-slate-400">Açık Dönem Gelir Büyümesi</div>
+              <div className="text-lg font-mono font-black text-sky-300">
+                %{valuation.drivers.revenueGrowth.valuePct.toFixed(1)}
+              </div>
+              <div className="font-mono text-slate-400">
+                Ayı: %{valuation.drivers.revenueGrowth.bearPct.toFixed(1)} | Boğa: %
+                {valuation.drivers.revenueGrowth.bullPct.toFixed(1)}
+              </div>
+              <p className="text-slate-400 leading-relaxed pt-1">{valuation.drivers.revenueGrowth.note}</p>
+            </div>
+            <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-4 space-y-1.5">
+              <div className="text-slate-400">Faaliyet Marjı &amp; Sahip FCF Marjı</div>
+              <div className="text-lg font-mono font-black text-emerald-400">
+                %{valuation.drivers.operatingMargin.valuePct.toFixed(1)}
+              </div>
+              <div className="font-mono text-slate-400">
+                Sahip FCF Marjı:{' '}
+                {valuation.drivers.operatingMargin.ownerFcfMarginPct !== null
+                  ? `%${valuation.drivers.operatingMargin.ownerFcfMarginPct.toFixed(1)}`
+                  : '—'}
+              </div>
+              <p className="text-slate-400 leading-relaxed pt-1">{valuation.drivers.operatingMargin.note}</p>
+            </div>
+            <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-4 space-y-1.5">
+              <div className="text-slate-400">Sermaye Maliyeti &amp; Hedef Çarpan</div>
+              <div className="text-lg font-mono font-black text-[#f5c242]">
+                %{valuation.drivers.capitalAndMultiple.waccPct.toFixed(2)} USD WACC
+              </div>
+              <div className="font-mono text-slate-300">
+                {valuation.drivers.capitalAndMultiple.targetMultipleLabel}
+              </div>
+              <p className="text-slate-400 leading-relaxed pt-1">{valuation.drivers.capitalAndMultiple.note}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 4.5 Kâr Kalitesi, Nakit Dönüşümü ve Sloan Tahakkuk Denetimi */}
+      {forensic?.earningsQuality && (
+        <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2 flex-wrap border-b border-[#282d37] pb-3">
+            <h3 className="text-base font-bold text-white">
+              4.5 Kâr Kalitesi, Nakit Dönüşümü &amp; Sloan Tahakkuk Oranı
+            </h3>
+            <span
+              className={`text-xs font-mono font-bold px-2.5 py-0.5 rounded-full border ${
+                forensic.earningsQuality.verdictLabel === 'OLUMLU'
+                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
+                  : forensic.earningsQuality.verdictLabel === 'OLUMSUZ'
+                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
+                  : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+              }`}
+            >
+              {forensic.earningsQuality.verdictLabel}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs font-mono">
+            <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3.5">
+              <div className="text-slate-400 font-sans">Nakit Dönüşüm Oranı (OCF / Net Kâr)</div>
+              <div className="text-base font-black text-white mt-1">
+                {forensic.earningsQuality.ocfToNetIncomePct !== null
+                  ? `%${forensic.earningsQuality.ocfToNetIncomePct.toFixed(1)}`
+                  : '—'}
+              </div>
+            </div>
+            <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3.5">
+              <div className="text-slate-400 font-sans">Sloan Tahakkuk Oranı</div>
+              <div
+                className={`text-base font-black mt-1 ${
+                  forensic.earningsQuality.sloanStatus === 'CASH_BACKED'
+                    ? 'text-emerald-400'
+                    : forensic.earningsQuality.sloanStatus === 'ACCRUAL_RISK'
+                    ? 'text-rose-400'
+                    : 'text-sky-300'
+                }`}
+              >
+                {forensic.earningsQuality.sloanAccrualRatioPct !== null
+                  ? `%${forensic.earningsQuality.sloanAccrualRatioPct.toFixed(2)}`
+                  : '—'}
+              </div>
+            </div>
+            <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3.5">
+              <div className="text-slate-400 font-sans">SBC-Adj FCF Dönüşümü</div>
+              <div className="text-base font-black text-amber-300 mt-1">
+                {forensic.earningsQuality.ownerFcfToNetIncomePct !== null
+                  ? `%${forensic.earningsQuality.ownerFcfToNetIncomePct.toFixed(1)}`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-300 leading-relaxed">{forensic.earningsQuality.summary}</p>
+        </div>
+      )}
+
+      {/* 4.6 DuPont 5 Aşamalı ROE Ayrıştırması & US GAAP Piotroski F-Skoru */}
+      {(valuation.duPont || forensic?.piotroskiBreakdown) && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {valuation.duPont && (
+            <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between border-b border-[#282d37] pb-2.5">
+                <h3 className="text-sm sm:text-base font-bold text-white">
+                  4.6 DuPont 5 Aşamalı ROE Ayrıştırması
+                </h3>
+                <span className="text-xs font-mono font-bold text-[#f5c242]">
+                  ROE: {valuation.duPont.roePct !== null ? `%${valuation.duPont.roePct.toFixed(1)}` : '—'}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-mono">
+                <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
+                  <div className="text-slate-400 font-sans">EBIT Marjı</div>
+                  <div className="text-sm font-bold text-white mt-0.5">
+                    {valuation.duPont.ebitMarginPct !== null ? `%${valuation.duPont.ebitMarginPct.toFixed(1)}` : '—'}
+                  </div>
+                </div>
+                <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
+                  <div className="text-slate-400 font-sans">Net Kâr Marjı</div>
+                  <div className="text-sm font-bold text-emerald-300 mt-0.5">
+                    {valuation.duPont.netProfitMarginPct !== null ? `%${valuation.duPont.netProfitMarginPct.toFixed(1)}` : '—'}
+                  </div>
+                </div>
+                <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
+                  <div className="text-slate-400 font-sans">Aktif Devir Hızı</div>
+                  <div className="text-sm font-bold text-sky-300 mt-0.5">
+                    {valuation.duPont.assetTurnover !== null ? `${valuation.duPont.assetTurnover.toFixed(2)}x` : '—'}
+                  </div>
+                </div>
+                <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
+                  <div className="text-slate-400 font-sans">Finansal Kaldıraç</div>
+                  <div className="text-sm font-bold text-amber-300 mt-0.5">
+                    {valuation.duPont.equityMultiplier !== null ? `${valuation.duPont.equityMultiplier.toFixed(2)}x` : '—'}
+                  </div>
+                </div>
+                <div className="bg-[#11141c] border border-[#252b38] rounded-xl p-3">
+                  <div className="text-slate-400 font-sans">Vergi / Faiz Yükü</div>
+                  <div className="text-sm font-bold text-slate-200 mt-0.5">
+                    {valuation.duPont.taxBurden !== null ? `${valuation.duPont.taxBurden.toFixed(2)}` : '—'} /{' '}
+                    {valuation.duPont.interestBurden !== null ? `${valuation.duPont.interestBurden.toFixed(2)}` : '—'}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {forensic?.piotroskiBreakdown && forensic.piotroskiBreakdown.total !== null && (
+            <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between border-b border-[#282d37] pb-2.5">
+                <h3 className="text-sm sm:text-base font-bold text-white">
+                  4.6B Piotroski F-Skoru (US GAAP)
+                </h3>
+                <span className="text-xs font-mono font-black px-2.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  {forensic.piotroskiBreakdown.total}/9
+                </span>
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-xs font-mono">
+                <div className="bg-[#11141c] border border-[#252b38] rounded-lg p-2.5 text-center">
+                  <div className="text-slate-400 font-sans">Kârlılık</div>
+                  <div className="text-sm font-bold text-white mt-0.5">
+                    {forensic.piotroskiBreakdown.profitability}/4
+                  </div>
+                </div>
+                <div className="bg-[#11141c] border border-[#252b38] rounded-lg p-2.5 text-center">
+                  <div className="text-slate-400 font-sans">Kaldıraç</div>
+                  <div className="text-sm font-bold text-white mt-0.5">
+                    {forensic.piotroskiBreakdown.leverageLiquidity}/3
+                  </div>
+                </div>
+                <div className="bg-[#11141c] border border-[#252b38] rounded-lg p-2.5 text-center">
+                  <div className="text-slate-400 font-sans">Verimlilik</div>
+                  <div className="text-sm font-bold text-white mt-0.5">
+                    {forensic.piotroskiBreakdown.efficiency}/2
+                  </div>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs">
+                {forensic.piotroskiBreakdown.checks.map((c) => (
+                  <div key={c.label} className="flex items-center gap-1.5 text-slate-300 truncate">
+                    {c.passed ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    ) : (
+                      <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    )}
+                    <span className="truncate" title={c.label}>
+                      {c.label}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 4.7 Bilanço & Büyüme Yapısal Bütünlüğü (5 Çapraz Kontrol) */}
+      {forensic?.structuralChecks && forensic.structuralChecks.length > 0 && (
+        <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between border-b border-[#282d37] pb-2.5">
+            <h3 className="text-base font-bold text-white">
+              4.7 Bilanço &amp; Büyüme Yapısal Bütünlüğü (5 Çapraz Kontrol)
+            </h3>
+            <span className="text-xs font-mono text-slate-400">
+              {forensic.structuralChecks.filter((c) => c.status === 'PASS').length}/
+              {forensic.structuralChecks.length} Başarılı
+            </span>
+          </div>
+          <div className="divide-y divide-[#222836]">
+            {forensic.structuralChecks.map((chk) => (
+              <div key={chk.id} className="py-2.5 flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {chk.status === 'PASS' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  ) : chk.status === 'WARN' ? (
+                    <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
+                  ) : (
+                    <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-white">{chk.title}</div>
+                    <div className="text-xs text-slate-400 truncate">{chk.detail}</div>
+                  </div>
+                </div>
+                <span className="text-xs font-mono font-bold text-slate-200 shrink-0">
+                  {chk.metricValue}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* 4.8 100 Puanlık Değerleme Karnesi (4x25) */}
+      {valuation.scorecard && valuation.scorecard.length > 0 && (
+        <div className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-5 sm:p-6 space-y-3">
+          <div className="flex items-center justify-between border-b border-[#282d37] pb-2.5">
+            <h3 className="text-base font-bold text-white">4.8 Kurumsal Puanlama Karnesi (4×25)</h3>
+            <span className="text-xs font-mono font-black text-[#f5c242]">
+              Toplam: {valuation.score}/100
+            </span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {valuation.scorecard.map((item) => {
+              const pct = Math.round((item.score / item.maxScore) * 100);
+              return (
+                <div key={item.category} className="bg-[#11141c] border border-[#252b38] rounded-xl p-3.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="font-bold text-white">{item.category}</span>
+                    <span className="font-mono font-black text-[#f5c242]">
+                      {item.score}/{item.maxScore}
+                    </span>
+                  </div>
+                  <div className="w-full h-1.5 bg-[#1e2432] rounded-full overflow-hidden">
+                    <div className="h-full bg-sky-400 rounded-full" style={{ width: `${pct}%` }} />
+                  </div>
+                  <div className="text-xs text-slate-400">{item.reason}</div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

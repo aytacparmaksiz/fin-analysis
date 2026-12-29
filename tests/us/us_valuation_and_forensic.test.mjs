@@ -272,12 +272,22 @@ describe('US Valuation & 4-Pillar Forensic Matrix', () => {
     };
 
     const md = generateUsAlgorithmicReportMarkdown(bundle);
-    for (const ch of ['## I.', '## II.', '## III.', '## IV.', '## V.', '## VI.', '## VII.']) {
+    for (const ch of ['## I.', '## II.', '## III.', '## IV.', '## V.', '## VI.']) {
       assert.ok(md.includes(ch), `Missing chapter ${ch} in US analyst report`);
     }
+    assert.ok(md.includes('### Analist Kararı:'), 'Report must include Analist Kararı verdict');
+    assert.ok(md.includes('Sloan Tahakkuk'), 'Report must include Sloan Accrual diagnostic');
     assert.ok(md.includes('US GAAP'));
     assert.ok(md.includes('SBC-Düzeltmeli FCF'));
     assert.ok(!/\b(BIST|TCMB|TMS 29|İş Yatırım|KAP|EVDS)\b/i.test(md));
+
+    // Verify 4x25 scorecard sums strictly to valuation.score & forensic includes 5 structural checks + Piotroski breakdown
+    assert.equal(valuation.scorecard?.length, 4);
+    const scorecardSum = valuation.scorecard.reduce((acc, s) => acc + s.score, 0);
+    assert.equal(scorecardSum, valuation.score);
+    assert.equal(forensic.structuralChecks?.length, 5);
+    assert.ok(forensic.earningsQuality && typeof forensic.earningsQuality.sloanAccrualRatioPct === 'number');
+    assert.ok(forensic.piotroskiBreakdown && forensic.piotroskiBreakdown.checks.length === 9);
 
     const reconciled = reconcileUsSavedReport({
       id: 'us_NVDA_2025-12-31',

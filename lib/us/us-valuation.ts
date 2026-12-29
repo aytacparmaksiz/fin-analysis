@@ -7,10 +7,12 @@ import type {
   UsProbabilisticEdge,
   UsSavedReport,
   UsSbcAndYieldAudit,
+  UsScorecardItem,
   UsSectorArchetype,
   UsSensitivityCell,
   UsTickerBundle,
   UsValuationResult,
+  UsValueDrivers,
   UsWaccBreakdown,
 } from './types.ts';
 import { resolveUsSectorProfile, type UsSectorProfile } from './us-sectors.ts';
@@ -681,6 +683,99 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
 
   const duPont = computeDuPontUs(ttm);
 
+  // Build 4x25 = 100 Scorecard aligned strictly with final score
+  const s1Raw = Math.min(25, Math.max(2, Math.round(
+    (forensic.piotroskiScore ?? 5) * 2.1 +
+    ((forensic.netDebtToEbitda ?? 1.5) <= 2.0 ? 8 : (forensic.netDebtToEbitda ?? 2) <= 3.5 ? 4 : 0) +
+    ((forensic.goodwillToAssetsPct ?? 10) <= 30 ? 4 : 1)
+  )));
+  const s2Raw = Math.min(25, Math.max(2, Math.round(
+    12 + (forensic.evaSpreadPct !== null ? Math.min(13, Math.max(-10, forensic.evaSpreadPct * 0.9)) : 0)
+  )));
+  const s3Raw = Math.min(25, Math.max(2, Math.round(
+    10 +
+    (sbcAudit.fcfSbcAdjustedUsd !== null && sbcAudit.fcfSbcAdjustedUsd > 0 ? 6 : dcfSummary?.isCapexCycleNormalized ? 3 : -5) +
+    (forensic.earningsQuality?.verdictLabel === 'OLUMLU' ? 5 : forensic.earningsQuality?.verdictLabel === 'TEMKİNLİ' ? 2 : -4) +
+    Math.min(4, Math.max(-6, Math.round(marginOfSafetyPct / 8)))
+  )));
+  let s4Raw = Math.min(25, Math.max(2, score - (s1Raw + s2Raw + s3Raw)));
+  const diffToScore = score - (s1Raw + s2Raw + s3Raw + s4Raw);
+  const s3Final = Math.min(25, Math.max(1, s3Raw + diffToScore));
+  const finalDelta = score - (s1Raw + s2Raw + s3Final + s4Raw);
+  s4Raw = Math.min(25, Math.max(1, s4Raw + finalDelta));
+  // Guarantee exact sum === score
+  const s1Final = score - (s2Raw + s3Final + s4Raw);
+
+  const scorecard: UsScorecardItem[] = [
+    {
+      category: 'Finansal Sağlık & Likidite',
+      score: s1Final,
+      maxScore: 25,
+      reason: `Piotroski ${forensic.piotroskiScore ?? '—'}/9, ${
+        isBankOrIns ? 'Özkaynak/Aktif tamponu' : `Net Borç/EBITDA ${forensic.netDebtToEbitda !== null ? `${forensic.netDebtToEbitda.toFixed(1)}x` : 'Net Nakit'}`
+      }`,
+    },
+    {
+      category: 'Sermaye Verimliliği (ROIC > USD WACC)',
+      score: s2Raw,
+      maxScore: 25,
+      reason: `${isBankOrIns ? 'ROE' : 'ROIC'} ${
+        forensic.roicPct !== null ? `%${forensic.roicPct.toFixed(1)}` : '—'
+      } vs ${wacc.isCostOfEquityModel ? 'Ke' : 'WACC'} %${wacc.waccPct.toFixed(2)} (EVA: ${
+        forensic.evaSpreadPct !== null ? `${forensic.evaSpreadPct >= 0 ? '+' : ''}${forensic.evaSpreadPct.toFixed(1)}` : '—'
+      })`,
+    },
+    {
+      category: 'Nakit Kalitesi, SBC & Emniyet Marjı',
+      score: s3Final,
+      maxScore: 25,
+      reason: `Sloan ${
+        forensic.earningsQuality?.sloanAccrualRatioPct !== null && forensic.earningsQuality?.sloanAccrualRatioPct !== undefined
+          ? `%${forensic.earningsQuality.sloanAccrualRatioPct.toFixed(1)}`
+          : '—'
+      }, Emniyet Marjı %${marginOfSafetyPct.toFixed(1)}`,
+    },
+    {
+      category: 'Büyüme, Hissedar Getirisi & Katalizörler',
+      score: s4Raw,
+      maxScore: 25,
+      reason: `Açık Büyüme %${(gStartDec * 100).toFixed(1)}, Shareholder Yield ${
+        sbcAudit.totalShareholderYieldPct !== null ? `%${sbcAudit.totalShareholderYieldPct.toFixed(2)}` : '—'
+      }`,
+    },
+  ];
+
+  const opMarginNow = ttm.revenue && ttm.operating_income !== null ? (ttm.operating_income / ttm.revenue) * 100 : 0;
+  const ownerFcfMarginNow =
+    ttm.revenue && ttm.revenue > 0 && sbcAudit.fcfSbcAdjustedUsd !== null
+      ? Number(((sbcAudit.fcfSbcAdjustedUsd / ttm.revenue) * 100).toFixed(1))
+      : null;
+
+  const drivers: UsValueDrivers = {
+    revenueGrowth: {
+      valuePct: Number((gStartDec * 100).toFixed(1)),
+      bearPct: Number(Math.max(-5, gStartDec * 100 * 0.55).toFixed(1)),
+      bullPct: Number(Math.min(35, gStartDec * 100 * 1.35).toFixed(1)),
+      note: 'SEC XBRL TTM/3Y CAGR ve ileri F/K ima edilen büyüme sentezi',
+    },
+    operatingMargin: {
+      valuePct: Number(opMarginNow.toFixed(1)),
+      sbcPct: sbcAudit.sbcToRevenuePct,
+      ownerFcfMarginPct: ownerFcfMarginNow,
+      note: 'US GAAP faaliyet marjı ve SBC-düzeltmeli sahip nakit marjı',
+    },
+    capitalAndMultiple: {
+      waccPct: wacc.waccPct,
+      targetMultipleLabel:
+        archetype === 'US_BANK'
+          ? `Hedef P/TBV ~${sectorProfile.benchmarkPb.toFixed(2)}x`
+          : archetype === 'US_REIT'
+          ? `Hedef P/FFO ~${sectorProfile.benchmarkPFfo.toFixed(1)}x`
+          : `Sektör FD/FAVÖK ${sectorProfile.benchmarkEvToEbitda.toFixed(1)}x | F/K ${sectorProfile.benchmarkPe.toFixed(1)}x`,
+      note: `10Y UST %${wacc.riskFreeRatePct.toFixed(2)} + Damodaran ${wacc.damodaranIndustry}`,
+    },
+  };
+
   return {
     archetype,
     modelName,
@@ -703,6 +798,8 @@ export function computeUsValuation(input: UsValuationInput): UsValuationResult {
     dcfSummary,
     probabilistic,
     duPont,
+    scorecard,
+    drivers,
     multiples: {
       peTtm: peTtm !== null ? Number(peTtm.toFixed(1)) : null,
       forwardPe: input.forwardPe ?? null,
@@ -742,8 +839,8 @@ function fmtPct(v: number | null | undefined): string {
 }
 
 /**
- * Generates an institutional 7-Chapter (I..VII) US GAAP Turkish analyst report.
- * Pure cold financials, zero promotional fluff, 100% US-native.
+ * Generates an institutional 6-Chapter (I..VI) US GAAP Turkish analyst report
+ * with analytical verdicts & 4x25 scorecard (100% US-native).
  */
 export function generateUsAlgorithmicReportMarkdown(bundle: UsTickerBundle): string {
   const { profile, valuation, wacc, sbcAndYield, forensic, ttm, annualHistory, quarterlyHistory, quote } = bundle;
@@ -781,6 +878,10 @@ export function generateUsAlgorithmicReportMarkdown(bundle: UsTickerBundle): str
     )
     .join('\n');
 
+  const scorecardRows = (valuation.scorecard || [])
+    .map((s) => `| ${s.category} | ${s.score} | ${s.maxScore} | ${s.reason} |`)
+    .join('\n');
+
   const redTeamMd = forensic.bearCaseRisks.map((r, i) => `${i + 1}. ${r}`).join('\n');
   const consensusLine = quote?.consensus?.targetAvg
     ? `- **Wall Street Analist Konsensüsü:** Ortalama Hedef **$${quote.consensus.targetAvg.toFixed(2)}** (Alt: $${
@@ -789,6 +890,22 @@ export function generateUsAlgorithmicReportMarkdown(bundle: UsTickerBundle): str
         quote.consensus.targetHigh?.toFixed(2) ?? '—'
       } | Eğilim: ${quote.consensus.recommendationLabel})`
     : '';
+
+  const eq = forensic.earningsQuality;
+  const dup = valuation.duPont;
+  const evaVerdict =
+    forensic.evaSpreadPct === null
+      ? 'TEMKİNLİ'
+      : forensic.evaSpreadPct >= 2
+      ? 'OLUMLU (ekonomik katma değer üretiliyor)'
+      : forensic.evaSpreadPct >= 0
+      ? 'TEMKİNLİ (sermaye maliyeti sınırında)'
+      : 'OLUMSUZ (sermaye erozyonu mevcut)';
+
+  // Extract +/-100bps WACC sensitivity summary from 5x5 matrix
+  const midGrowthIdx = 2; // 2.5%
+  const waccLowFv = valuation.sensitivityMatrix?.cells?.[1]?.[midGrowthIdx]?.fairValueUsd;
+  const waccHighFv = valuation.sensitivityMatrix?.cells?.[3]?.[midGrowthIdx]?.fairValueUsd;
 
   const dcfLine = valuation.dcfSummary
     ? `- **10 Yıllık İNA (DCF) Parametreleri:** Açık Büyüme Başlangıcı %${valuation.dcfSummary.explicitGrowthStartPct.toFixed(
@@ -804,7 +921,7 @@ export function generateUsAlgorithmicReportMarkdown(bundle: UsTickerBundle): str
       }`
     : '';
 
-  return `## I. Yönetici Özeti ve Değerleme Kararı
+  return `## I. YÖNETİCİ ÖZETİ VE YATIRIM TEZİ
 
 | Gösterge | Değer | Metodolojik Not |
 | :--- | :--- | :--- |
@@ -821,68 +938,18 @@ export function generateUsAlgorithmicReportMarkdown(bundle: UsTickerBundle): str
   } |
 
 - **Şirket & Borsa Kimliği:** ${profile.name} (${profile.exchange}:${profile.ticker}, SEC CIK: ${profile.cik}) — ${profile.sectorLabel}${profile.subSectorLabel ? ` / ${profile.subSectorLabel}` : ''}.
-- **Değerleme Metodolojisi:** ${valuation.modelName} (\`${valuation.formulaDisplay}\`).
+- **Temel Tez Hükmü:** ${valuation.modelName} modeline göre hissenin 12 aylık içsel hedefi **$${valuation.targetPrice12mUsd.toFixed(2)}** olup güncel $${valuation.currentPriceUsd.toFixed(2)} fiyatına göre **${valuation.upsidePct >= 0 ? '+' : ''}%${valuation.upsidePct.toFixed(1)}** potansiyel taşımaktadır. Sermaye verimliliği ve nakit kalitesi açısından genel görünüm **${eq?.verdictLabel ?? 'TEMKİNLİ'}** düzeyindedir.
 ${consensusLine}
 
-## II. Gelir Tablosu, Marj Dinamikleri ve Büyüme Kalitesi
+## II. KÂR KALİTESİ VE NAKİT AKIŞI TEŞHİSİ (OCF, Sloan Oranı ve SBC-Düzeltmeli FCF)
 
-- **TTM Gelir ve Kârlılık Özeti:** Son 12 aylık (TTM, bitiş: ${ttm.endDate}) US GAAP hasılat **${fmtUsd(
-    ttm.revenue
-  )}**, faaliyet kârı (EBIT) **${fmtUsd(ttm.operating_income)}** ve net dönem kârı **${fmtUsd(
-    ttm.net_income
-  )}** olarak gerçekleşmiştir.
-- **Marj Yapısı:** Brüt kâr marjı **${fmtPct(grossMargin)}**, GAAP faaliyet marjı **${fmtPct(
-    opMargin
-  )}** ve net kâr marjı **${fmtPct(netMargin)}** düzeyindedir.${
-    ttm.rd_expense ? ` Ar-Ge harcamaları TTM bazda **${fmtUsd(ttm.rd_expense)}** seviyesindedir.` : ''
-  }
-
-| Çeyrek Dönem | Hasılat | Faaliyet Kârı (EBIT) | Net Kâr | İşletme Nakit Akışı (OCF) |
-| :--- | :---: | :---: | :---: | :---: |
-${qTableRows}
-
-## III. Sermaye Verimliliği, Nominal USD WACC ve EVA Analizi
-
-- **Risksiz Faiz ve Piyasa Primi:** ABD 10 Yıllık Hazine Tahvili ($R_f$) **%${wacc.riskFreeRatePct.toFixed(
-    2
-  )}**, ABD Hisse Senedi Risk Primi (ERP) **%${wacc.erpPct.toFixed(2)}** baz alınmıştır.
-- **Beta ve Özsermaye Maliyeti ($K_e$):** Damodaran *${wacc.damodaranIndustry}* endüstri betası (${wacc.unleveredBeta.toFixed(
-    2
-  )}) şirketin sermaye yapısıyla kaldıraca uyarlanarak nihai **${wacc.blendedBeta.toFixed(
-    2
-  )}** beta ve **%${wacc.costOfEquityPct.toFixed(2)}** USD özsermaye maliyeti hesaplanmıştır.
-- **Sermaye Maliyeti ve EVA Makası:** ${
-    isBankOrIns ? `Özsermaye maliyeti ($K_e$)` : `Nominal USD WACC`
-  } **%${wacc.waccPct.toFixed(2)}** (Sentetik Kredi Notu: ${wacc.syntheticRating}, Efektif Vergi: %${wacc.effectiveTaxRatePct.toFixed(
-    1
-  )}) iken sermaye getirisi (**${isBankOrIns ? 'ROE' : isReit ? 'Nakit ROIC' : 'ROIC'}: ${fmtPct(
-    forensic.roicPct
-  )}**) olup **EVA Makası ${
-    forensic.evaSpreadPct !== null
-      ? `${forensic.evaSpreadPct >= 0 ? '+' : ''}${forensic.evaSpreadPct.toFixed(2)} puan`
+- **Nakit Dönüşüm Oranı (OCF / Net Kâr):** TTM işletme nakit akışı **${fmtUsd(ttm.operating_cash_flow)}**, net dönem kârı **${fmtUsd(ttm.net_income)}** olup nakit dönüşüm oranı **${fmtPct(eq?.ocfToNetIncomePct)}** seviyesindedir.
+- **Sloan Tahakkuk Oranı & Bilanço Kalitesi:** Sloan oranı **${
+    eq?.sloanAccrualRatioPct !== null && eq?.sloanAccrualRatioPct !== undefined
+      ? `%${eq.sloanAccrualRatioPct.toFixed(2)}`
       : '—'
-  }** düzeyindedir.
-
-## IV. Nakit Akışı Ayrıştırması ve SBC (Hisse Bazlı Ödeme) Denetimi
-
-- **GAAP FCF vs. SBC-Düzeltmeli FCF (Sahip Kazancı):** TTM işletme nakit akışı **${fmtUsd(
-    ttm.operating_cash_flow
-  )}** ve yatırım harcamaları (CapEx) **${fmtUsd(ttm.capex)}** sonrası GAAP FCF **${fmtUsd(
-    sbcAndYield.fcfGaapUsd
-  )}** düzeyindedir. Hisse bazlı ödemeler (**SBC: ${fmtUsd(sbcAndYield.sbcUsd)}**, gelirin ${fmtPct(
-    sbcAndYield.sbcToRevenuePct
-  )}'i) gerçek ekonomik gider olarak düşüldüğünde **SBC-Düzeltmeli FCF ${fmtUsd(
-    sbcAndYield.fcfSbcAdjustedUsd
-  )}** olarak hesaplanmaktadır.
-- **Hissedar Getirisi (Total Shareholder Yield):** Nakit temettü verimi **%${
-    sbcAndYield.dividendYieldPct?.toFixed(2) ?? '0.00'
-  }** ve seyreltme sonrası net hisse geri alım verimi **%${
-    sbcAndYield.netBuybackYieldPct?.toFixed(2) ?? '0.00'
-  }** ile toplam hissedar getirisi **%${
-    sbcAndYield.totalShareholderYieldPct?.toFixed(2) ?? '0.00'
-  }** seviyesindedir (Yıllık net pay adedi değişimi: %${
-    sbcAndYield.shareDilutionYoYPct?.toFixed(2) ?? '0.00'
-  }).
+  }** olarak ölçülmüştür. ${eq?.summary ?? ''}
+- **SBC Denetimi ve Gerçek Sahip Nakit Akışı (Owner Earnings):** CapEx (${fmtUsd(ttm.capex)}) sonrası GAAP FCF **${fmtUsd(sbcAndYield.fcfGaapUsd)}**; hisse bazlı ödemeler (**SBC: ${fmtUsd(sbcAndYield.sbcUsd)}**, cironun ${fmtPct(sbcAndYield.sbcToRevenuePct)}'i) düşüldüğünde **SBC-Düzeltmeli FCF ${fmtUsd(sbcAndYield.fcfSbcAdjustedUsd)}** olmaktadır. Nakit temettü (%${sbcAndYield.dividendYieldPct?.toFixed(2) ?? '0.00'}) ve net geri alım (%${sbcAndYield.netBuybackYieldPct?.toFixed(2) ?? '0.00'}) toplamı **%${sbcAndYield.totalShareholderYieldPct?.toFixed(2) ?? '0.00'}** hissedar getirisi üretmektedir.
 
 ${
   annSlice.length > 0
@@ -892,48 +959,50 @@ ${annTableRows}`
     : ''
 }
 
-## V. Bilanço Sağlığı, Kaldıraç ve Likidite Yapısı
+## III. SEKTÖREL REKABET VE DU PONT ANALİZİ (5 Aşamalı ROE Ayrıştırması)
 
-- **Nakit ve Borç Dengesi:** Toplam nakit ve menkul kıymetler **${fmtUsd(
-    liquidCash
-  )}**, toplam finansal borç **${fmtUsd(ttm.total_debt)}** ve net borç pozisyonu **${
-    netDebt <= 0 ? `${fmtUsd(netDebt)} (Net Nakit)` : fmtUsd(netDebt)
-  }** düzeyindedir.
-- **Solvensi ve M&A Riski:** ${
-    isBankOrIns
-      ? `Toplam özkaynaklar ${fmtUsd(ttm.total_equity)} ve maddi özkaynak (TBV) ${fmtUsd(ttm.tangible_book_value)}`
-      : `Net Borç / EBITDA ${
-          netDebt <= 0 ? 'Net Nakit' : forensic.netDebtToEbitda !== null ? `${forensic.netDebtToEbitda.toFixed(2)}x` : '—'
-        }, Goodwill / Toplam Aktif ${fmtPct(forensic.goodwillToAssetsPct)}`
-  }, Piotroski F-Skoru **${forensic.piotroskiScore ?? '—'}/9**${
-    forensic.altmanZScore !== null ? ` ve Altman Z-Skoru **${forensic.altmanZScore.toFixed(2)}**` : ''
-  } olarak ölçülmüştür.
+- **5 Aşamalı DuPont ROE Ayrıştırması:** Vergi Yükü (**${dup?.taxBurden?.toFixed(2) ?? '—'}**) × Faiz Yükü (**${dup?.interestBurden?.toFixed(2) ?? '—'}**) × EBIT Marjı (**${fmtPct(dup?.ebitMarginPct)}**) × Aktif Devir Hızı (**${dup?.assetTurnover?.toFixed(2) ?? '—'}x**) × Özkaynak Çarpanı (**${dup?.equityMultiplier?.toFixed(2) ?? '—'}x**) = **ROE ${fmtPct(dup?.roePct)}**.
+- **Marj & Pazar Gücü Hükmü:** Brüt marj **${fmtPct(grossMargin)}**, US GAAP faaliyet marjı **${fmtPct(opMargin)}** ve net kâr marjı **${fmtPct(netMargin)}** seviyesinde olup sektörel rekabet kalkanı açısından **${(opMargin ?? 0) >= 18 ? 'OLUMLU' : (opMargin ?? 0) >= 8 ? 'TEMKİNLİ' : 'OLUMSUZ'}** görünüm sergilemektedir.${ttm.rd_expense ? ` TTM Ar-Ge yatırımı: **${fmtUsd(ttm.rd_expense)}**.` : ''}
 
-## VI. İçsel Değerleme Modeli, Çarpanlar ve Senaryo Analizi
+| Çeyrek Dönem | Hasılat | Faaliyet Kârı (EBIT) | Net Kâr | İşletme Nakit Akışı (OCF) |
+| :--- | :---: | :---: | :---: | :---: |
+${qTableRows}
 
+## IV. SERMAYE MALİYETİ (NOMİNAL USD WACC) VE DEĞERLEME MODELİ (ROIC vs. USD WACC)
+
+- **Nominal USD WACC & Sermaye Yapısı:** ABD 10 Yıllık Hazine Tahvili ($R_f$) **%${wacc.riskFreeRatePct.toFixed(2)}** ve ABD Risk Primi (ERP) **%${wacc.erpPct.toFixed(2)}** bazında, Damodaran *${wacc.damodaranIndustry}* betasıyla uyarlanan **${wacc.blendedBeta.toFixed(2)}** beta üzerinden Özsermaye Maliyeti ($K_e$) **%${wacc.costOfEquityPct.toFixed(2)}**, Sentetik Kredi Notu **${wacc.syntheticRating}** (Vergi Sonrası $K_d$: %${wacc.afterTaxCostOfDebtPct.toFixed(2)}) ve **Nominal USD WACC %${wacc.waccPct.toFixed(2)}** hesaplanmıştır.
+- **Sermaye Getirisi (EVA) Hükmü:** ${isBankOrIns ? 'ROE' : isReit ? 'Nakit ROIC' : 'ROIC'} **${fmtPct(forensic.roicPct)}** düzeyinde olup sermaye maliyetiyle fark (**EVA Makası**) **${
+    forensic.evaSpreadPct !== null
+      ? `${forensic.evaSpreadPct >= 0 ? '+' : ''}${forensic.evaSpreadPct.toFixed(2)} puan`
+      : '—'
+  }** olarak ölçülmüştür; bu tablo değer yaratımı açısından **${evaVerdict}** sonucunu vermektedir.
 ${dcfLine}
-- **Çarpan Kıyaslaması:** F/K (TTM) **${valuation.multiples.peTtm ?? '—'}x** (Sektör: ${
-    valuation.multiples.benchmarkPe > 0 ? `${valuation.multiples.benchmarkPe}x` : '—'
-  })${valuation.multiples.forwardPe ? `, İleri F/K **${valuation.multiples.forwardPe}x**` : ''}${
-    !isBankOrIns
-      ? `, FD/FAVÖK **${valuation.multiples.evToEbitda ?? '—'}x** (Sektör: ${valuation.multiples.benchmarkEvToEbitda}x), SBC-Adj FCF Verimi **%${
-          valuation.multiples.sbcAdjFcfYieldPct?.toFixed(2) ?? '—'
-        }**`
-      : `, PD/DD **${valuation.multiples.pb ?? '—'}x**`
-  }${isReit ? `, P/FFO **${valuation.multiples.pToFfo ?? '—'}x**` : ''}${
-    valuation.ruleOf40Pct !== null ? `, Rule of 40: **%${valuation.ruleOf40Pct.toFixed(1)}**` : ''
-  }.
-- **Risk/Ödül Asimetrisi:** Ayı senaryosu **$${valuation.bearPriceUsd.toFixed(
-    2
-  )}**, Baz **$${valuation.targetPrice12mUsd.toFixed(2)}**, Boğa **$${valuation.bullPriceUsd.toFixed(
-    2
-  )}**; Asimetri oranı **${valuation.probabilistic?.asymmetryRatio.toFixed(2) ?? '1.00'}x** (${
-    valuation.probabilistic?.edgeLabel ?? 'Dengeli'
-  }).
+- **Çarpan Konumu:** F/K (TTM) **${valuation.multiples.peTtm ?? '—'}x** (Sektör: ${valuation.multiples.benchmarkPe > 0 ? `${valuation.multiples.benchmarkPe}x` : '—'})${valuation.multiples.forwardPe ? `, İleri F/K **${valuation.multiples.forwardPe}x**` : ''}${!isBankOrIns ? `, FD/FAVÖK **${valuation.multiples.evToEbitda ?? '—'}x** (Sektör: ${valuation.multiples.benchmarkEvToEbitda}x), SBC-Adj FCF Verimi **%${valuation.multiples.sbcAdjFcfYieldPct?.toFixed(2) ?? '—'}**` : `, PD/DD **${valuation.multiples.pb ?? '—'}x**`}${isReit ? `, P/FFO **${valuation.multiples.pToFfo ?? '—'}x**` : ''}${valuation.ruleOf40Pct !== null ? `, Rule of 40: **%${valuation.ruleOf40Pct.toFixed(1)}**` : ''}.
 
-## VII. Kırmızı Takım — Ayı Senaryosu ve Tezi Bozan Riskler
+## V. DEĞER SÜRÜCÜLERİ, OPERASYONEL KALDIRAÇ VE HASSASİYET ANALİZİ
 
+1. **Hasılat Büyümesi ve Talep Esnekliği:** Açık dönem büyüme varsayımı **%${valuation.drivers?.revenueGrowth.valuePct.toFixed(1) ?? '—'}** (Ayı: %${valuation.drivers?.revenueGrowth.bearPct.toFixed(1) ?? '—'} | Boğa: %${valuation.drivers?.revenueGrowth.bullPct.toFixed(1) ?? '—'}) olarak kalibre edilmiştir; büyümedeki kalıcılık değerleme duyarlılığının ana sürükleyicisidir.
+2. **Operasyonel Marj Kaldıracı:** Güncel US GAAP faaliyet marjı **%${valuation.drivers?.operatingMargin.valuePct.toFixed(1) ?? '—'}** ve sahip FCF marjı **${fmtPct(valuation.drivers?.operatingMargin.ownerFcfMarginPct)}** düzeyindedir; marjlardaki ±100 bps sapma içsel nakit üretimini doğrudan kaldıraçlamaktadır.
+3. **USD WACC ve Bilanço Kalkanı:** 5×5 duyarlılık matrisinde %2.5 terminal büyüme varsayımıyla WACC'ın 75 bps gerilemesi adil değeri **${waccLowFv ? `$${waccLowFv.toFixed(2)}` : '—'}** düzeyine taşırken, +75 bps artış **${waccHighFv ? `$${waccHighFv.toFixed(2)}` : '—'}** seviyesine çekmektedir. Net borç pozisyonu: **${netDebt <= 0 ? `${fmtUsd(netDebt)} (Net Nakit)` : fmtUsd(netDebt)}**.
+4. **Güvenlik Marjı & Stres Testi:** Ayı senaryosu taban fiyatı **$${valuation.bearPriceUsd.toFixed(2)}**, Boğa tavanı **$${valuation.bullPriceUsd.toFixed(2)}**; Asimetri oranı **${valuation.probabilistic?.asymmetryRatio.toFixed(2) ?? '1.00'}x** (${valuation.probabilistic?.edgeLabel ?? 'Dengeli'}).
+
+## VI. YATIRIM RİSKLERİ, PUANLAMA KARNESİ, KATALİZÖRLER VE NİHAİ KARAR
+
+| Metrik | Puan | Max | Gerekçe |
+| :--- | :--- | :--- | :--- |
+${scorecardRows}
+| **Toplam Puan** | **${valuation.score}** | **100** | ${valuation.finalDecision} kararı ile uyumlu kurumsal skor |
+
+**Kırmızı Takım — Ayı Senaryosu ve Tezi Bozan Riskler:**
 ${redTeamMd}
+
+### Analist Kararı: ${valuation.finalDecision}
+
+**Yatırım Tezi:** ${profile.ticker} için $${valuation.targetPrice12mUsd.toFixed(2)} 12 aylık hedef fiyat (%${valuation.upsidePct >= 0 ? '+' : ''}${valuation.upsidePct.toFixed(1)} potansiyel), %${wacc.waccPct.toFixed(2)} Nominal USD WACC ve ${fmtPct(forensic.roicPct)} ${isBankOrIns ? 'ROE' : 'ROIC'} profili çerçevesinde nihai karar **${valuation.finalDecision}** (${valuation.score}/100) olarak belirlenmiştir.
+
+**Kilit Katalizörler:** Çeyreklik 10-Q/10-K bilançolarında hasılat momentumunun korunması, SBC-düzeltmeli sahip nakit akışı dönüşümünün güçlenmesi ve net hisse geri alımı/temettü disiplininin sürmesi.
+
+**Riskler & Emniyet Marjı:** Ayı senaryosu stres tabanı **$${valuation.bearPriceUsd.toFixed(2)}** olup güncel emniyet marjı **%${valuation.marginOfSafetyPct.toFixed(1)}** seviyesindedir; Piotroski (${forensic.piotroskiScore ?? '—'}/9) ve EVA makası çeyreklik bazda izlenmelidir.
 `;
 }
 
@@ -1026,7 +1095,10 @@ export function reconcileUsSavedReport(rep: UsSavedReport): UsSavedReport {
       snowflake,
       thesis,
     };
-    const hasModernChapters = typeof rep.report === 'string' && rep.report.includes('## I.');
+    const hasModernChapters =
+      typeof rep.report === 'string' &&
+      rep.report.includes('## I.') &&
+      rep.report.includes('Analist Kararı:');
     const nextReportMd = hasModernChapters ? rep.report : generateUsAlgorithmicReportMarkdown(nextBundle);
 
     return {

@@ -1,9 +1,12 @@
 import type {
+  UsEarningsQualityAudit,
   UsFinancialPeriod,
   UsForensic4PillarAudit,
   UsForensicPillar,
+  UsPiotroskiBreakdown,
   UsSbcAndYieldAudit,
   UsSectorArchetype,
+  UsStructuralCheckItem,
   UsWaccBreakdown,
 } from './types.ts';
 
@@ -26,83 +29,84 @@ function getTotalLiquidCash(p: UsFinancialPeriod): number {
   );
 }
 
+function computePiotroskiBreakdownUs(
+  latest: UsFinancialPeriod,
+  prev: UsFinancialPeriod | null,
+  isBankOrIns: boolean
+): UsPiotroskiBreakdown {
+  if (!latest.total_assets || latest.total_assets <= 0) {
+    return { total: null, profitability: 0, leverageLiquidity: 0, efficiency: 0, checks: [] };
+  }
+  const roa = latest.net_income !== null ? latest.net_income / latest.total_assets : null;
+  const ocf = latest.operating_cash_flow;
+
+  const c1 = roa !== null && roa > 0;
+  const c2 = isBankOrIns
+    ? Boolean(latest.net_income && latest.total_equity && latest.net_income / latest.total_equity >= 0.08)
+    : ocf !== null && ocf > 0;
+  const c3 = Boolean(
+    prev && prev.total_assets && prev.total_assets > 0 && prev.net_income !== null && roa !== null && roa > prev.net_income / prev.total_assets
+  );
+  const c4 = isBankOrIns
+    ? Boolean(prev?.total_equity && latest.total_equity && latest.total_equity >= prev.total_equity)
+    : Boolean(ocf !== null && latest.net_income !== null && ocf > latest.net_income);
+
+  let c5 = false;
+  if (prev && prev.total_assets && prev.total_assets > 0) {
+    if (isBankOrIns && latest.total_equity && prev.total_equity) {
+      c5 = latest.total_equity / latest.total_assets >= prev.total_equity / prev.total_assets;
+    } else {
+      const curLev = (latest.long_term_debt ?? latest.total_debt ?? 0) / latest.total_assets;
+      const prevLev = (prev.long_term_debt ?? prev.total_debt ?? 0) / prev.total_assets;
+      c5 = curLev <= prevLev;
+    }
+  }
+  let c6 = false;
+  if (latest.current_assets && latest.current_liabilities && prev?.current_assets && prev?.current_liabilities) {
+    c6 = latest.current_assets / latest.current_liabilities >= prev.current_assets / prev.current_liabilities;
+  } else if (isBankOrIns && latest.total_equity && latest.total_equity / latest.total_assets >= 0.08) {
+    c6 = true;
+  }
+  const c7 = Boolean(prev?.diluted_shares && latest.diluted_shares && latest.diluted_shares <= prev.diluted_shares * 1.005);
+
+  let c8 = false;
+  if (latest.gross_profit !== null && latest.revenue && prev?.gross_profit !== null && prev?.revenue) {
+    c8 = latest.gross_profit / latest.revenue >= prev.gross_profit / prev.revenue;
+  } else if (latest.net_income !== null && latest.revenue && prev?.net_income !== null && prev?.revenue) {
+    c8 = latest.net_income / latest.revenue >= prev.net_income / prev.revenue;
+  }
+  const c9 = Boolean(latest.revenue && prev?.revenue && prev.total_assets && latest.revenue / latest.total_assets >= prev.revenue / prev.total_assets);
+
+  const checks = [
+    { label: 'Pozitif Aktif Kârlılığı (ROA > 0)', passed: c1 },
+    { label: isBankOrIns ? 'Yeterli Özkaynak Getirisi (ROE ≥ %8)' : 'Pozitif İşletme Nakit Akışı (OCF > 0)', passed: c2 },
+    { label: 'Yıllık ROA İyileşmesi', passed: c3 },
+    { label: isBankOrIns ? 'Özkaynak / Defter Değeri Büyümesi' : 'Nakit Kalitesi (OCF > Net Kâr)', passed: c4 },
+    { label: 'Kaldıraç Azalışı / Sermaye Gücü', passed: c5 },
+    { label: 'Cari Likidite İyileşmesi', passed: c6 },
+    { label: 'Hisse Seyreltmesi Yok (Pay Adedi Sabit/Azalan)', passed: c7 },
+    { label: 'Kâr Marjı Genişlemesi', passed: c8 },
+    { label: 'Aktif Devir Hızı Artışı', passed: c9 },
+  ];
+
+  const profitability = [c1, c2, c3, c4].filter(Boolean).length;
+  const leverageLiquidity = [c5, c6, c7].filter(Boolean).length;
+  const efficiency = [c8, c9].filter(Boolean).length;
+  return {
+    total: profitability + leverageLiquidity + efficiency,
+    profitability,
+    leverageLiquidity,
+    efficiency,
+    checks,
+  };
+}
+
 function computePiotroskiUs(
   latest: UsFinancialPeriod,
   prev: UsFinancialPeriod | null,
   isBankOrIns: boolean
 ): number | null {
-  if (!latest.total_assets || latest.total_assets <= 0) return null;
-  let score = 0;
-  const roa = latest.net_income !== null ? latest.net_income / latest.total_assets : null;
-  const ocf = latest.operating_cash_flow;
-
-  // 1. ROA > 0
-  if (roa !== null && roa > 0) score += 1;
-  // 2. Positive Cash Flow (or positive ROE >= 8% for financial institutions where trading OCF fluctuates)
-  if (isBankOrIns) {
-    if (latest.net_income && latest.total_equity && latest.net_income / latest.total_equity >= 0.08) score += 1;
-  } else if (ocf !== null && ocf > 0) {
-    score += 1;
-  }
-  // 3. ROA improved YoY
-  if (prev && prev.total_assets && prev.total_assets > 0 && prev.net_income !== null && roa !== null) {
-    if (roa > prev.net_income / prev.total_assets) score += 1;
-  }
-  // 4. Accruals: OCF > Net Income (or tangible book value grew for Banks/Insurance)
-  if (isBankOrIns) {
-    if (prev?.total_equity && latest.total_equity && latest.total_equity >= prev.total_equity) score += 1;
-  } else if (ocf !== null && latest.net_income !== null && ocf > latest.net_income) {
-    score += 1;
-  }
-  // 5. Leverage decreased YoY (Long-Term Debt / Assets or Equity/Assets improved)
-  if (prev && prev.total_assets && prev.total_assets > 0) {
-    if (isBankOrIns && latest.total_equity && prev.total_equity) {
-      if (latest.total_equity / latest.total_assets >= prev.total_equity / prev.total_assets) score += 1;
-    } else {
-      const curLev = (latest.long_term_debt ?? latest.total_debt ?? 0) / latest.total_assets;
-      const prevLev = (prev.long_term_debt ?? prev.total_debt ?? 0) / prev.total_assets;
-      if (curLev <= prevLev) score += 1;
-    }
-  }
-  // 6. Current ratio improved (or positive capital buffer for financials)
-  if (
-    latest.current_assets &&
-    latest.current_liabilities &&
-    prev?.current_assets &&
-    prev?.current_liabilities
-  ) {
-    const curCr = latest.current_assets / latest.current_liabilities;
-    const prevCr = prev.current_assets / prev.current_liabilities;
-    if (curCr >= prevCr) score += 1;
-  } else if (isBankOrIns && latest.total_equity && latest.total_equity / latest.total_assets >= 0.08) {
-    score += 1;
-  }
-  // 7. No share dilution
-  if (prev?.diluted_shares && latest.diluted_shares && latest.diluted_shares <= prev.diluted_shares * 1.005) {
-    score += 1;
-  }
-  // 8. Margin improved YoY
-  if (
-    latest.gross_profit !== null &&
-    latest.revenue &&
-    prev?.gross_profit !== null &&
-    prev?.revenue
-  ) {
-    if (latest.gross_profit / latest.revenue >= prev.gross_profit / prev.revenue) score += 1;
-  } else if (
-    latest.net_income !== null &&
-    latest.revenue &&
-    prev?.net_income !== null &&
-    prev?.revenue
-  ) {
-    if (latest.net_income / latest.revenue >= prev.net_income / prev.revenue) score += 1;
-  }
-  // 9. Asset turnover improved
-  if (latest.revenue && prev?.revenue && prev.total_assets) {
-    if (latest.revenue / latest.total_assets >= prev.revenue / prev.total_assets) score += 1;
-  }
-
-  return score;
+  return computePiotroskiBreakdownUs(latest, prev, isBankOrIns).total;
 }
 
 function computeAltmanZ(
@@ -387,7 +391,8 @@ export function computeUsForensic4PillarAudit(
     latestAnn && ttm.endDate > latestAnn.endDate ? ttm : latestAnn || ttm;
   const piotroskiPrev =
     latestAnn && ttm.endDate > latestAnn.endDate ? latestAnn : prevAnn;
-  const piotroskiScore = computePiotroskiUs(piotroskiBase, piotroskiPrev, isBankOrIns);
+  const piotroskiBreakdown = computePiotroskiBreakdownUs(piotroskiBase, piotroskiPrev, isBankOrIns);
+  const piotroskiScore = piotroskiBreakdown.total;
   const altmanZScore = computeAltmanZ(ttm, marketCapUsd, archetype);
 
   const leverageCriticalThresh = isReit ? 7.0 : 4.0;
@@ -494,6 +499,108 @@ export function computeUsForensic4PillarAudit(
       ? 'MODERATE'
       : 'NONE';
 
+  // Earnings Quality & Sloan Accrual Ratio: (Net Income - OCF) / Total Assets
+  const ocfToNetIncomePct =
+    !isBankOrIns && ttm.net_income && ttm.net_income > 0 && ocf !== null
+      ? Number(((ocf / ttm.net_income) * 100).toFixed(1))
+      : null;
+  const sloanAccrualRatioPct =
+    !isBankOrIns && ttm.net_income !== null && ocf !== null && ttm.total_assets && ttm.total_assets > 0
+      ? Number((((ttm.net_income - ocf) / ttm.total_assets) * 100).toFixed(2))
+      : null;
+  const sloanStatus: UsEarningsQualityAudit['sloanStatus'] =
+    sloanAccrualRatioPct === null
+      ? 'NORMAL'
+      : sloanAccrualRatioPct < -2
+      ? 'CASH_BACKED'
+      : sloanAccrualRatioPct <= 8
+      ? 'NORMAL'
+      : 'ACCRUAL_RISK';
+  const eqVerdict: UsEarningsQualityAudit['verdictLabel'] = isBankOrIns
+    ? (roePct ?? 0) >= 10
+      ? 'OLUMLU'
+      : 'TEMKİNLİ'
+    : sloanStatus === 'ACCRUAL_RISK' || (ocf !== null && ocf <= 0)
+    ? 'OLUMSUZ'
+    : (ocfToNetIncomePct ?? 0) >= 95
+    ? 'OLUMLU'
+    : 'TEMKİNLİ';
+
+  const earningsQuality: UsEarningsQualityAudit = {
+    ocfToNetIncomePct,
+    ownerFcfToNetIncomePct: sbcAudit.fcfConversionPct,
+    sloanAccrualRatioPct,
+    sloanStatus,
+    verdictLabel: eqVerdict,
+    summary: isBankOrIns
+      ? `Finansal kurum bilanço yapısında özkaynak kârlılığı (ROE) ${fmtPct(roePct)} düzeyindedir; nakit kalitesi defter değeri birikimiyle izlenir.`
+      : eqVerdict === 'OLUMLU'
+      ? `Nakit dönüşüm oranı ${fmtPct(ocfToNetIncomePct)} ve Sloan tahakkuk oranı ${
+          sloanAccrualRatioPct !== null ? `%${sloanAccrualRatioPct.toFixed(1)}` : '—'
+        } ile muhasebe kârı nakit akışı tarafından güçlü biçimde desteklenmektedir (OLUMLU).`
+      : eqVerdict === 'OLUMSUZ'
+      ? `Sloan tahakkuk oranı (${
+          sloanAccrualRatioPct !== null ? `%${sloanAccrualRatioPct.toFixed(1)}` : '—'
+        }) veya nakit üretimi zayıf sinyali vermektedir; tahakkuk kalitesi açısından OLUMSUZ görünüm.`
+      : `Nakit dönüşümü ${fmtPct(ocfToNetIncomePct)} ve Sloan oranı ${
+          sloanAccrualRatioPct !== null ? `%${sloanAccrualRatioPct.toFixed(1)}` : '—'
+        } ile dengeli/TEMKİNLİ bölgededir.`,
+  };
+
+  // 5 Structural Balance Sheet & Growth Cross-Checks
+  const structuralChecks: UsStructuralCheckItem[] = [
+    {
+      id: 'cash_collection',
+      title: 'Hasılat & Nakit Tahsilat Uyumu',
+      status: isBankOrIns
+        ? (ttm.net_income ?? 0) > 0 ? 'PASS' : 'FAIL'
+        : (ocfToNetIncomePct ?? 0) >= 90 ? 'PASS' : (ocf ?? 0) > 0 ? 'WARN' : 'FAIL',
+      metricValue: isBankOrIns ? fmtPct(roePct) : fmtPct(ocfToNetIncomePct),
+      detail: isBankOrIns
+        ? 'Bankacılık/sigorta çekirdek özkaynak kârlılığı kontrolü.'
+        : 'İşletme nakit akışının (OCF) net kârı karşılama oranı (≥ %90 ideal).',
+    },
+    {
+      id: 'sloan_accrual',
+      title: 'Sloan Tahakkuk & Muhasebe Kalitesi',
+      status: sloanStatus === 'ACCRUAL_RISK' ? 'FAIL' : sloanStatus === 'CASH_BACKED' ? 'PASS' : 'WARN',
+      metricValue: sloanAccrualRatioPct !== null ? `%${sloanAccrualRatioPct.toFixed(1)}` : 'N/A',
+      detail: '(Net Kâr - OCF) / Toplam Aktif oranı ≤ %8 aralığında olmalıdır.',
+    },
+    {
+      id: 'sbc_buyback',
+      title: 'SBC Seyreltme & Geri Alım Disiplini',
+      status: sbcAudit.isSbcValueTrap || sbcAudit.isDebtFundedBuyback ? 'FAIL' : (sbcAudit.sbcToRevenuePct ?? 0) >= 8 ? 'WARN' : 'PASS',
+      metricValue: sbcAudit.sbcToRevenuePct !== null ? `SBC %${sbcAudit.sbcToRevenuePct.toFixed(1)}` : '—',
+      detail: sbcAudit.isDebtFundedBuyback
+        ? 'Geri alımlar borç artışıyla finanse ediliyor.'
+        : 'Hisse bazlı ödemelerin ciro yükü ve net buyback dengesi.',
+    },
+    {
+      id: 'eva_moat',
+      title: 'Sermaye Verimliliği & Hendek (EVA)',
+      status: evaSpreadPct === null ? 'WARN' : evaSpreadPct >= 2 ? 'PASS' : evaSpreadPct >= 0 ? 'WARN' : 'FAIL',
+      metricValue: evaSpreadPct !== null ? `${evaSpreadPct >= 0 ? '+' : ''}${evaSpreadPct.toFixed(1)} puan` : '—',
+      detail: `${isBankOrIns ? 'ROE' : isReit ? 'Nakit ROIC' : 'ROIC'} (${fmtPct(roicPct)}) vs. ${hurdleLabel} (%${hurdleRatePct.toFixed(2)}).`,
+    },
+    {
+      id: 'leverage_goodwill',
+      title: 'Bilanço Kaldıracı & Goodwill Sağlığı',
+      status:
+        (!isBankOrIns && netDebtToEbitda !== null && netDebtToEbitda > 3.5) ||
+        (goodwillToAssetsPct !== null && goodwillToAssetsPct > 40)
+          ? 'FAIL'
+          : (goodwillToAssetsPct !== null && goodwillToAssetsPct > 25) ||
+            (!isBankOrIns && netDebtToEbitda !== null && netDebtToEbitda > 2.0)
+          ? 'WARN'
+          : 'PASS',
+      metricValue: isBankOrIns
+        ? `Eq/A ${fmtPct(equityToAssetsPct)}`
+        : `${netDebt <= 0 ? 'Net Nakit' : fmtX(netDebtToEbitda)} | GW ${fmtPct(goodwillToAssetsPct)}`,
+      detail: 'Net Borç/EBITDA ≤ 3.0x ve Goodwill/Aktif ≤ %35 eşikleri.',
+    },
+  ];
+
   return {
     pillars: [pillar1, pillar2, pillar3, pillar4],
     roicPct: roicPct !== null ? Number(roicPct.toFixed(2)) : null,
@@ -505,7 +612,10 @@ export function computeUsForensic4PillarAudit(
     goodwillToAssetsPct: goodwillToAssetsPct !== null ? Number(goodwillToAssetsPct.toFixed(1)) : null,
     netDebtToEbitda: netDebtToEbitda !== null ? Number(netDebtToEbitda.toFixed(2)) : null,
     piotroskiScore,
+    piotroskiBreakdown,
     altmanZScore,
+    earningsQuality,
+    structuralChecks,
     isValueTrap,
     valueTrapSeverity,
     bearCaseRisks,

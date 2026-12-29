@@ -19,6 +19,7 @@ export type UsMainView =
   | 'feed'
   | 'portfolio'
   | 'favorites'
+  | 'themes'
   | 'leaderboard'
   | 'sectors'
   | 'analysis';
@@ -221,6 +222,18 @@ export default function UsHeader({
                   {favoritesCount}
                 </span>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onSelectView('themes')}
+              className={`fv-pill px-3 py-1.5 rounded-lg cursor-pointer border transition ${
+                activeView === 'themes'
+                  ? 'text-cyan-400 font-bold bg-[#1e232d] border-cyan-400/30 shadow-sm'
+                  : 'text-slate-400 hover:text-white hover:bg-[#181c24] border-transparent'
+              }`}
+            >
+              <span>Yatırım Temaları</span>
             </button>
 
             <button
