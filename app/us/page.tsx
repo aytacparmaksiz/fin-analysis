@@ -169,6 +169,52 @@ export default function UsTerminalPage({ initialTicker }: UsTerminalProps) {
       .catch(() => {});
   }, [loadCockpitOverview]);
 
+  const persistUsReport = useCallback(
+    (targetBundle: UsTickerBundle, markdown: string) => {
+      const nowIso = new Date().toISOString();
+      const id = `us_${targetBundle.profile.ticker}_${targetBundle.ttm.endDate}`;
+      const newRep: UsSavedReport = {
+        id,
+        ticker: targetBundle.profile.ticker,
+        cik: targetBundle.profile.cik,
+        companyName: targetBundle.profile.name,
+        exchange: targetBundle.profile.exchange,
+        sectorArchetype: targetBundle.profile.archetype,
+        sectorLabel: targetBundle.profile.sectorLabel,
+        priceUsd: targetBundle.valuation.currentPriceUsd,
+        fairValueUsd: targetBundle.valuation.pvFairValueUsd,
+        targetPrice12mUsd: targetBundle.valuation.targetPrice12mUsd,
+        upsidePct: targetBundle.valuation.upsidePct,
+        waccUsdPct: targetBundle.wacc.waccPct,
+        roicPct: targetBundle.forensic.roicPct,
+        sbcToRevenuePct: targetBundle.sbcAndYield.sbcToRevenuePct,
+        totalShareholderYieldPct: targetBundle.sbcAndYield.totalShareholderYieldPct,
+        decision: targetBundle.valuation.finalDecision,
+        score: targetBundle.valuation.score,
+        period: targetBundle.ttm.endDate,
+        report: markdown,
+        bundle: targetBundle,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+
+      setSavedReports((prev) => {
+        const next = [newRep, ...prev.filter((r) => r.id !== id)];
+        try {
+          localStorage.setItem(US_STORAGE_REPORTS_KEY, JSON.stringify(next));
+        } catch {}
+        return next;
+      });
+
+      fetch('/api/us/reports', {
+        method: 'POST',
+        headers: getMutationHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(newRep),
+      }).catch(() => {});
+    },
+    [getMutationHeaders]
+  );
+
   const handleAnalyzeTicker = useCallback(async (rawTicker: string) => {
     const clean = rawTicker.trim().toUpperCase().replace(/\./g, '-');
     if (!clean) return;
@@ -184,8 +230,10 @@ export default function UsTerminalPage({ initialTicker }: UsTerminalProps) {
         return;
       }
       const bundle = json.bundle as UsTickerBundle;
+      const generatedMd = generateUsAlgorithmicReportMarkdown(bundle);
       setActiveBundle(bundle);
-      setReportMarkdown(generateUsAlgorithmicReportMarkdown(bundle));
+      setReportMarkdown(generatedMd);
+      persistUsReport(bundle, generatedMd);
       setView('analysis');
       if (typeof window !== 'undefined') {
         window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -195,7 +243,7 @@ export default function UsTerminalPage({ initialTicker }: UsTerminalProps) {
     } finally {
       setLoadingTicker(null);
     }
-  }, []);
+  }, [persistUsReport]);
 
   useEffect(() => {
     if (initialTicker) {
@@ -278,47 +326,8 @@ export default function UsTerminalPage({ initialTicker }: UsTerminalProps) {
 
   const handleSaveReport = useCallback(() => {
     if (!activeBundle) return;
-    const nowIso = new Date().toISOString();
-    const id = `us_${activeBundle.profile.ticker}_${activeBundle.ttm.endDate}`;
-    const newRep: UsSavedReport = {
-      id,
-      ticker: activeBundle.profile.ticker,
-      cik: activeBundle.profile.cik,
-      companyName: activeBundle.profile.name,
-      exchange: activeBundle.profile.exchange,
-      sectorArchetype: activeBundle.profile.archetype,
-      sectorLabel: activeBundle.profile.sectorLabel,
-      priceUsd: activeBundle.valuation.currentPriceUsd,
-      fairValueUsd: activeBundle.valuation.pvFairValueUsd,
-      targetPrice12mUsd: activeBundle.valuation.targetPrice12mUsd,
-      upsidePct: activeBundle.valuation.upsidePct,
-      waccUsdPct: activeBundle.wacc.waccPct,
-      roicPct: activeBundle.forensic.roicPct,
-      sbcToRevenuePct: activeBundle.sbcAndYield.sbcToRevenuePct,
-      totalShareholderYieldPct: activeBundle.sbcAndYield.totalShareholderYieldPct,
-      decision: activeBundle.valuation.finalDecision,
-      score: activeBundle.valuation.score,
-      period: activeBundle.ttm.endDate,
-      report: reportMarkdown,
-      bundle: activeBundle,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    };
-
-    setSavedReports((prev) => {
-      const next = [newRep, ...prev.filter((r) => r.id !== id)];
-      try {
-        localStorage.setItem(US_STORAGE_REPORTS_KEY, JSON.stringify(next));
-      } catch {}
-      return next;
-    });
-
-    fetch('/api/us/reports', {
-      method: 'POST',
-      headers: getMutationHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(newRep),
-    }).catch(() => {});
-  }, [activeBundle, reportMarkdown, getMutationHeaders]);
+    persistUsReport(activeBundle, reportMarkdown);
+  }, [activeBundle, reportMarkdown, persistUsReport]);
 
   const handleDeleteSavedReport = useCallback(
     (id: string) => {

@@ -205,6 +205,7 @@ describe('US 30-Point Snowflake, Investment Thesis & UI/UX Invariants', () => {
     assert.ok(usAnalysisView.includes('7.5 SEC EDGAR'));
     const card82Count = (usAnalysisView.match(/8\.2 Karar ve Portföy Özeti/g) || []).length;
     assert.equal(card82Count, 1, '8.2 Karar ve Portföy Özeti must render exactly once in Section 8');
+    assert.ok(usPage.includes('persistUsReport(bundle, generatedMd)'), 'Analyzed US stocks must auto-save to savedReports');
 
     // 3. Isolated US localStorage keys and zero AI-buzzword bloat in app/us UI components
     for (const key of [
