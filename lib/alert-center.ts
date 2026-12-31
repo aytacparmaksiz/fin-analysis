@@ -1,4 +1,4 @@
-import type { SavedReport } from './report-resolver.ts';
+import { parseSnapshotTimeMs, type SavedReport } from './report-resolver.ts';
 import { getLatestReportsPerTicker, parsePeriodSortKey, parseFinancialNumber } from './valuation.ts';
 import { calculateStructuralIntegrity } from './structural-integrity.ts';
 import {
@@ -66,13 +66,9 @@ export function buildPortfolioAlerts(params: {
 
     // 1. Karar Değişimi (en yeni snapshot vs güncel karar — nedenini tarih/skor/fiyat/adil değer ile göster)
     const rawSnaps = Array.isArray((ext as any).analysis_history) ? (ext as any).analysis_history : [];
-    const snapTimeMs = (s: any): number => {
-      const idNum = Number(s?.id);
-      if (Number.isFinite(idNum) && idNum > 1e12) return idNum;
-      const parsed = Date.parse(String(s?.createdAt || ''));
-      return Number.isFinite(parsed) ? parsed : 0;
-    };
-    const prevSnaps = [...rawSnaps].sort((a, b) => snapTimeMs(b) - snapTimeMs(a));
+    const prevSnaps = [...rawSnaps].sort(
+      (a, b) => parseSnapshotTimeMs(b?.createdAt, b?.id) - parseSnapshotTimeMs(a?.createdAt, a?.id)
+    );
     const curDec = String(rep.decision || val.final_decision || 'NÖTR').trim().toUpperCase();
     if (prevSnaps.length > 0) {
       const prevSnap = prevSnaps[0];

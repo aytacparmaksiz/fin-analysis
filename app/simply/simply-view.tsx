@@ -62,6 +62,7 @@ import {
   formatAnalysisDate,
   parseNumericScore,
   formatCanonicalScore,
+  parseSnapshotTimeMs,
   toAnalysisHistorySnapshot,
   mergeAnalysisHistorySnapshots,
   type SavedReport,
@@ -701,7 +702,7 @@ export default function SimplyView({
     if (currentSnap) {
       const pNum = parseFinancialNumber(currentSnap.price);
       const fvNum = parseFinancialNumber(currentSnap.fairValue);
-      const ts = Date.parse(String(currentSnap.createdAt || ''));
+      const ts = parseSnapshotTimeMs(currentSnap.createdAt, currentSnap.id);
       items.push({
         id: currentSnap.id,
         period: currentSnap.period,
@@ -713,7 +714,7 @@ export default function SimplyView({
         decision: currentSnap.decision || 'NÖTR',
         isCurrent: true,
         isSnapshotOnly: false,
-        ts: Number.isFinite(ts) ? ts : Date.now(),
+        ts: ts > 0 ? ts : Date.now(),
       });
     }
 
@@ -721,7 +722,7 @@ export default function SimplyView({
       if (activeId && s.id === activeId) continue;
       const pNum = parseFinancialNumber(s.price);
       const fvNum = parseFinancialNumber(s.fairValue);
-      const ts = Date.parse(String(s.createdAt || ''));
+      const ts = parseSnapshotTimeMs(s.createdAt, s.id);
       items.push({
         id: s.id,
         period: s.period,
@@ -733,7 +734,7 @@ export default function SimplyView({
         decision: s.decision || 'NÖTR',
         isCurrent: false,
         isSnapshotOnly: !fullIds.has(s.id),
-        ts: Number.isFinite(ts) ? ts : 0,
+        ts,
       });
     }
 

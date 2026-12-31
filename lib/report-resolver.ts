@@ -95,10 +95,55 @@ export interface AnalysisHistorySnapshot {
   decision: string | null;
 }
 
-function parseSnapshotTimeMs(raw?: string | null): number {
-  if (!raw) return 0;
-  const ms = Date.parse(String(raw));
-  return Number.isFinite(ms) ? ms : 0;
+const TR_MONTHS: Record<string, number> = {
+  ocak: 0,
+  şubat: 1,
+  subat: 1,
+  mart: 2,
+  nisan: 3,
+  mayıs: 4,
+  mayis: 4,
+  haziran: 5,
+  temmuz: 6,
+  ağustos: 7,
+  agustos: 7,
+  eylül: 8,
+  eylul: 8,
+  ekim: 9,
+  kasım: 10,
+  kasim: 10,
+  aralık: 11,
+  aralik: 11,
+};
+
+export function parseSnapshotTimeMs(raw?: string | null, fallbackId?: string | null): number {
+  if (raw) {
+    const str = String(raw).trim();
+    const isoMs = Date.parse(str);
+    if (Number.isFinite(isoMs)) return isoMs;
+
+    // Türkçe tarih formatı: "20 Kasım 2026 17:25" veya "15 Ekim 2026 23:57:10"
+    const m = str
+      .toLocaleLowerCase('tr-TR')
+      .match(/^(\d{1,2})\s+([a-zçğıöşü]+)\s+(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    if (m) {
+      const day = Number(m[1]);
+      const monthIdx = TR_MONTHS[m[2]];
+      const year = Number(m[3]);
+      const hour = m[4] ? Number(m[4]) : 0;
+      const min = m[5] ? Number(m[5]) : 0;
+      const sec = m[6] ? Number(m[6]) : 0;
+      if (monthIdx !== undefined && Number.isFinite(day) && Number.isFinite(year)) {
+        const ms = Date.UTC(year, monthIdx, day, hour, min, sec);
+        if (Number.isFinite(ms)) return ms;
+      }
+    }
+  }
+  if (fallbackId) {
+    const idNum = Number(fallbackId);
+    if (Number.isFinite(idNum) && idNum > 1e12) return idNum;
+  }
+  return 0;
 }
 
 /**
@@ -193,7 +238,7 @@ export function mergeAnalysisHistorySnapshots(
     if (!snap) return;
     if (activeId && snap.id === activeId) return;
     const prev = byId.get(snap.id);
-    if (!prev || parseSnapshotTimeMs(snap.createdAt) >= parseSnapshotTimeMs(prev.createdAt)) {
+    if (!prev || parseSnapshotTimeMs(snap.createdAt, snap.id) >= parseSnapshotTimeMs(prev.createdAt, prev.id)) {
       byId.set(snap.id, snap);
     }
   };
@@ -217,7 +262,7 @@ export function mergeAnalysisHistorySnapshots(
   }
 
   const sorted = Array.from(byId.values()).sort((a, b) => {
-    const tDiff = parseSnapshotTimeMs(b.createdAt) - parseSnapshotTimeMs(a.createdAt);
+    const tDiff = parseSnapshotTimeMs(b.createdAt, b.id) - parseSnapshotTimeMs(a.createdAt, a.id);
     if (tDiff !== 0) return tDiff;
     return parsePeriodSortKey(b.period || '') - parsePeriodSortKey(a.period || '');
   });
@@ -226,7 +271,8 @@ export function mergeAnalysisHistorySnapshots(
   const dedupedFingerprints = new Set<string>();
   const cleanList: AnalysisHistorySnapshot[] = [];
   for (const item of sorted) {
-    const dayKey = (item.createdAt || '').slice(0, 10);
+    const ts = parseSnapshotTimeMs(item.createdAt, item.id);
+    const dayKey = ts > 0 ? new Date(ts).toISOString().slice(0, 10) : (item.createdAt || '').slice(0, 10);
     const fp = `${item.period || ''}|${dayKey}|${item.price}|${item.fairValue || ''}|${item.score || ''}|${item.decision || ''}`;
     if (dedupedFingerprints.has(fp)) continue;
     dedupedFingerprints.add(fp);
