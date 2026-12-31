@@ -1301,7 +1301,8 @@ function allocateWholeLots(
   eligibleMask: boolean[],
   baseValues?: number[],
   maxSingleStockWeightPct?: number,
-  totalPortfolioValueForCapTry?: number
+  totalPortfolioValueForCapTry?: number,
+  bypassCapMask?: boolean[]
 ): number[] {
   const n = prices.length;
   const lots = new Array<number>(n).fill(0);
@@ -1347,7 +1348,7 @@ function allocateWholeLots(
       if (prices[i] <= remCash + 1e-6) {
         const baseV = baseValues ? baseValues[i] : 0;
         const candidateNewVal = baseV + (lots[i] + 1) * prices[i];
-        if (enforceCap && candidateNewVal > maxAllowedVal) {
+        if (enforceCap && !bypassCapMask?.[i] && candidateNewVal > maxAllowedVal) {
           continue;
         }
         lots[i] += 1;
@@ -1668,7 +1669,10 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         const deficits = holdings.map((_, i) => {
           if (!eligibleMask[i]) return 0;
           const desiredFinal = postTopUpEligibleTotal * eligNormW[i];
-          return Math.max(0, desiredFinal - existingValues[i]);
+          const baseDeficit = Math.max(0, desiredFinal - existingValues[i]);
+          return hasDcaLock[i]
+            ? Math.max(baseDeficit, equityBudgetTry * eligNormW[i])
+            : baseDeficit;
         });
         const sumDeficit = deficits.reduce((a, b) => a + b, 0);
         idealOrderAmounts = holdings.map((_, i) => {
@@ -1691,7 +1695,8 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         eligibleMask,
         existingValues,
         effectiveLotCap,
-        existingEligibleTry + budgetToDeployTry
+        existingEligibleTry + budgetToDeployTry,
+        hasDcaLock
       );
     }
   }

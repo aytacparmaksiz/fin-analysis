@@ -64,8 +64,15 @@ export function buildPortfolioAlerts(params: {
     const hist = Array.isArray(ext.financial_history) ? ext.financial_history : [];
     const latestHist = hist.length > 0 ? hist[hist.length - 1] : null;
 
-    // 1. Karar Değişimi (son snapshot vs güncel karar — nedenini tarih/skor/fiyat/adil değer ile göster)
-    const prevSnaps = Array.isArray((ext as any).analysis_history) ? (ext as any).analysis_history : [];
+    // 1. Karar Değişimi (en yeni snapshot vs güncel karar — nedenini tarih/skor/fiyat/adil değer ile göster)
+    const rawSnaps = Array.isArray((ext as any).analysis_history) ? (ext as any).analysis_history : [];
+    const snapTimeMs = (s: any): number => {
+      const idNum = Number(s?.id);
+      if (Number.isFinite(idNum) && idNum > 1e12) return idNum;
+      const parsed = Date.parse(String(s?.createdAt || ''));
+      return Number.isFinite(parsed) ? parsed : 0;
+    };
+    const prevSnaps = [...rawSnaps].sort((a, b) => snapTimeMs(b) - snapTimeMs(a));
     const curDec = String(rep.decision || val.final_decision || 'NÖTR').trim().toUpperCase();
     if (prevSnaps.length > 0) {
       const prevSnap = prevSnaps[0];

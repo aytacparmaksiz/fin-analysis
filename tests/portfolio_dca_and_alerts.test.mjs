@@ -209,3 +209,86 @@ test('Portfolio Architect: surfaces sameSectorUpgrade for NÖTR hold items (RGYA
   assert.ok(rgyasHold, 'RGYAS korunan/izlenen listede olmalı');
   assert.equal(rgyasHold.sameSectorUpgrade?.ticker, 'TRGYO', 'Aynı sektördeki AL adayı TRGYO upgrade olarak önerilmeli');
 });
+
+test('Alert Center: sorts unsorted analysis_history newest-first so RGYAS does not emit false AL -> NÖTR', () => {
+  const alerts = buildPortfolioAlerts({
+    savedReports: [
+      {
+        id: 'rgyas-cur',
+        ticker: 'RGYAS',
+        period: '2026/09',
+        price: '155',
+        fairValue: '320.06',
+        score: '76/100',
+        decision: 'NÖTR',
+        createdAt: '2026-11-28T13:50:19.092Z',
+        extractedData: {
+          analysis_history: [
+            { id: '1793858898262', period: '2026/09', price: '167.40', fairValue: '444.53', score: '76/100', decision: 'AL', createdAt: '05 Kasım 2026 09:08' },
+            { id: '1795184701517', period: '2026/09', price: '152.50', fairValue: '331.91', score: '76/100', decision: 'NÖTR', createdAt: '20 Kasım 2026 17:25' },
+          ],
+        },
+      },
+    ],
+    portfolioTickers: ['RGYAS'],
+    favoriteTickers: [],
+  });
+
+  const decAlert = alerts.find((a) => a.ticker === 'RGYAS' && a.type === 'DECISION_CHANGE');
+  assert.equal(decAlert, undefined, 'En yeni snapshot zaten NÖTR olduğu için sahte AL -> NÖTR uyarısı üretilmemeli');
+});
+
+test('Portfolio Architect: dcaLocked guarantees positive top-up lots even when overweight and above single-stock cap', () => {
+  const reports = [
+    {
+      id: 'mpark',
+      ticker: 'MPARK',
+      period: '2026/09',
+      sector: 'HEALTHCARE',
+      price: '433.25',
+      fairValue: '706.32',
+      score: '87/100',
+      decision: 'AL',
+      createdAt: '2026-11-28T00:00:00.000Z',
+      extractedData: {
+        valuation: { fair_value: 706.32, final_decision: 'AL', roic_pct: 25, wacc_pct: 18 },
+        financial_history: [{ period: '2026/09', revenue: 1e9, ebitda: 2e8, net_income: 1.5e8, operating_cash_flow: 1.8e8 }],
+      },
+    },
+    {
+      id: 'thyao',
+      ticker: 'THYAO',
+      period: '2026/09',
+      sector: 'TRANSPORTATION',
+      price: '300',
+      fairValue: '550',
+      score: '88/100',
+      decision: 'AL',
+      createdAt: '2026-11-28T00:00:00.000Z',
+      extractedData: {
+        valuation: { fair_value: 550, final_decision: 'AL', roic_pct: 24, wacc_pct: 17 },
+        financial_history: [{ period: '2026/09', revenue: 5e9, ebitda: 1e9, net_income: 8e8, operating_cash_flow: 9e8 }],
+      },
+    },
+  ];
+
+  const plan = buildForensicPortfolioPlan(reports, ['MPARK', 'THYAO'], DEFAULT_PORTFOLIO_ARCHITECT_CONFIG);
+  const holdings = ['MPARK', 'THYAO'].map((t) => plan.candidatesByTicker[t]);
+
+  // MPARK already holds ~85% of portfolio (> 15% cap and > 50% target)
+  const alloc = computeCapitalAllocationPlan({
+    holdings,
+    mode: 'topup',
+    initialCapitalTry: 0,
+    topUpCapitalTry: 20000,
+    topUpStrategy: 'smart_rebalance',
+    maxSingleStockWeightPct: 15,
+    savedPositions: {
+      MPARK: { shares: 200, dcaLocked: true },
+      THYAO: { shares: 50 },
+    },
+  });
+
+  const mparkRow = alloc.rows.find((r) => r.ticker === 'MPARK');
+  assert.ok((mparkRow?.orderLots || 0) > 0, 'Ağırlığı yüksek olsa bile DCA kilitli MPARK ek alım lotu almalı');
+});

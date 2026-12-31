@@ -11898,7 +11898,7 @@ export default function ValuationTerminal({
                                                 <div className="text-[10.5px] text-slate-400">{hAlloc.orderLots} Lot</div>
                                               </div>
                                             )}
-                                            {isTopUpMode && !isHardExit && (dcaLocked || hAlloc.isSkippedForRotation) && (
+                                            {isTopUpMode && !isHardExit && (dcaLocked || hAlloc.isSkippedForRotation || (portfolioCapitalState.topUpCapitalTry > 0 && hAlloc.orderLots === 0)) && (
                                               <button
                                                 type="button"
                                                 onClick={() => toggleHoldingDcaLock(symUpper)}
