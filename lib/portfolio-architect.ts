@@ -181,11 +181,13 @@ export interface PortfolioRotationOutItem {
   severity: 'HIGH' | 'MEDIUM';
   reason: string;
   suggestedReplacement: ForensicPortfolioCandidate | null;
+  sameSectorReplacement?: ForensicPortfolioCandidate | null;
 }
 
 export interface PortfolioRotationHoldItem {
   candidate: ForensicPortfolioCandidate;
   statusLabel: string;
+  sameSectorUpgrade?: ForensicPortfolioCandidate | null;
 }
 
 export interface PortfolioSectorSlice {
@@ -1123,6 +1125,28 @@ export function buildForensicPortfolioPlan(
   const rotateInPool = modelPortfolio.filter(m => !portfolioSet.has(m.ticker));
   const usedReplacements = new Set<string>();
 
+  const findSameSectorAlUpgrade = (cand: ForensicPortfolioCandidate): ForensicPortfolioCandidate | null => {
+    const isEligibleSameSector = (c: ForensicPortfolioCandidate) =>
+      c.ticker !== cand.ticker &&
+      !portfolioSet.has(c.ticker) &&
+      c.sectorName === cand.sectorName &&
+      c.decision === 'AL' &&
+      !c.isValueTrap &&
+      !c.hasForensicFailure &&
+      c.upsidePct > cand.upsidePct;
+
+    const fromModel = modelPortfolio
+      .filter(isEligibleSameSector)
+      .sort((a, b) => b.compositeRankScore - a.compositeRankScore)[0];
+    if (fromModel) return fromModel;
+
+    return (
+      candidates
+        .filter(isEligibleSameSector)
+        .sort((a, b) => b.compositeRankScore - a.compositeRankScore)[0] || null
+    );
+  };
+
   const rotateOut: PortfolioRotationOutItem[] = [];
   const hold: PortfolioRotationHoldItem[] = [];
 
@@ -1159,11 +1183,13 @@ export function buildForensicPortfolioPlan(
         rotateInPool[0] ||
         null;
       if (replacement) usedReplacements.add(replacement.ticker);
+      const sameSec = findSameSectorAlUpgrade(cand);
       rotateOut.push({
         candidate: cand,
         severity,
         reason: outReason,
         suggestedReplacement: replacement,
+        sameSectorReplacement: sameSec && sameSec.ticker !== replacement?.ticker ? sameSec : null,
       });
     } else {
       const label =
@@ -1174,7 +1200,8 @@ export function buildForensicPortfolioPlan(
           : cand.decision === 'NÖTR'
           ? `NÖTR • Düşük Ağırlık (${cand.cautionNotes[0] || `Skor ${cand.score}`})`
           : 'Uydu AL — Ağırlık Kontrollü Tut';
-      hold.push({ candidate: cand, statusLabel: label });
+      const sameSectorUpgrade = cand.decision === 'NÖTR' ? findSameSectorAlUpgrade(cand) : null;
+      hold.push({ candidate: cand, statusLabel: label, sameSectorUpgrade });
     }
   }
 
@@ -1219,6 +1246,8 @@ export interface SavedPositionInput {
   avgCost?: number;
   currentValueTry?: number;
   customWeightPct?: number;
+  /** Aylık Biriktir (DCA) kilidi: NEAR_TARGET veya BELOW_RF_HURDLE olsa bile ilave alımlara dahil et (ALMA / değer tuzağı hariç) */
+  dcaLocked?: boolean;
 }
 
 export interface CapitalAllocationInput {
@@ -1247,6 +1276,7 @@ export interface StockCapitalAllocationRow {
   finalWeightPct: number;
   isSkippedForRotation: boolean;
   skipReason: string | null;
+  isDcaLocked?: boolean;
 }
 
 export interface CapitalAllocationPlanResult {
@@ -1364,6 +1394,7 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
   });
   const hasExplicitZero = customWeights.map(cw => cw !== null && cw === 0);
   const hasPositiveCustom = customWeights.map(cw => cw !== null && cw > 0);
+  const hasDcaLock = holdings.map(h => Boolean(savedPositions[h.ticker]?.dcaLocked));
   const hasCustomOverride = customWeights.some(cw => cw !== null);
   const isHardForensicExit = (h: ForensicPortfolioCandidate) => h.decision === 'ALMA' || h.isValueTrap;
 
@@ -1582,15 +1613,27 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
         return false;
       }
       if (!hasPositiveCustom[i]) {
-        if (isHardForensicExit(h) || h.targetStatus === 'TARGET_REACHED') {
+        if (isHardForensicExit(h)) {
           skippedFlags[i] = true;
-          skipReasons[i] = isHardForensicExit(h) ? 'Adli Çıkış / Risk' : h.targetStatusLabel;
+          skipReasons[i] = 'Adli Çıkış / Risk';
           return false;
         }
-        if (topUpStrategy === 'smart_rebalance' && h.targetStatus === 'NEAR_TARGET') {
-          skippedFlags[i] = true;
-          skipReasons[i] = 'Hedefe Yakın • 0 ₺ Alım';
-          return false;
+        if (!hasDcaLock[i]) {
+          if (h.targetStatus === 'TARGET_REACHED') {
+            skippedFlags[i] = true;
+            skipReasons[i] = h.targetStatusLabel;
+            return false;
+          }
+          if (topUpStrategy === 'smart_rebalance' && h.targetStatus === 'NEAR_TARGET') {
+            skippedFlags[i] = true;
+            skipReasons[i] = 'Hedefe Yakın • 0 ₺ Alım';
+            return false;
+          }
+          if (h.targetStatus === 'BELOW_RF_HURDLE') {
+            skippedFlags[i] = true;
+            skipReasons[i] = 'Risksiz Faiz Altı';
+            return false;
+          }
         }
         if (targetWeights[i] <= 0) {
           skippedFlags[i] = true;
@@ -1686,6 +1729,7 @@ export function computeCapitalAllocationPlan(input: CapitalAllocationInput): Cap
       finalPortfolioValueTry > 0 ? round1((finalValues[i] / finalPortfolioValueTry) * 100) : 0,
     isSkippedForRotation: skippedFlags[i] ?? false,
     skipReason: skipReasons[i] ?? null,
+    isDcaLocked: hasDcaLock[i] ?? false,
   }));
 
   return {

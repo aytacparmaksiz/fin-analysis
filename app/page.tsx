@@ -2168,6 +2168,24 @@ export default function ValuationTerminal({
     });
   }, [updatePortfolioCapitalState]);
 
+  const toggleHoldingDcaLock = useCallback((rawTicker: string) => {
+    const sym = (rawTicker || '').trim().toUpperCase();
+    if (!sym) return;
+    updatePortfolioCapitalState(prev => {
+      const cur = prev.positions[sym] || {};
+      return {
+        ...prev,
+        positions: {
+          ...prev.positions,
+          [sym]: {
+            ...cur,
+            dcaLocked: !cur.dcaLocked,
+          },
+        },
+      };
+    });
+  }, [updatePortfolioCapitalState]);
+
   const swapPortfolioTicker = useCallback((removeTicker: string, addTicker?: string | null) => {
     const rem = (removeTicker || '').trim().toUpperCase();
     const add = (addTicker || '').trim().toUpperCase();
@@ -9788,56 +9806,68 @@ export default function ValuationTerminal({
               if (scope === 'holdings') {
                 return (
                   <div className="space-y-3">
-                    {/* 1. SABİT PORTFÖY ÖZET KARTI (Mevcut / Maliyet / Kâr-Zarar) */}
+                    {/* 1. SABİT PORTFÖY ÖZET KARTI (Mevcut / Maliyet / Kâr-Zarar / Adil Değer) */}
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
-                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3 sm:px-4 sm:py-3 min-w-0">
+                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3.5 min-w-0">
                         <div className="text-[11px] font-sans text-slate-400">Mevcut Portföy</div>
                         <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-white tabular-nums break-words">
                           {formatTryInt(allocResult.existingPortfolioValueTry)}
                         </div>
-                        <div className="text-[10.5px] font-mono text-slate-500 mt-0.5">
-                          {collectionAll.length} hisse
+                        <div className="text-[10.5px] font-mono text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>{totalCount} hisse</span>
+                          <span className="text-slate-600">·</span>
+                          <span className="text-emerald-400">{colAl.length} AL</span>
+                          {colNotr.length > 0 && <span className="text-amber-300">{colNotr.length} NÖTR</span>}
+                          {colAlma.length > 0 && <span className="text-rose-400">{colAlma.length} ALMA</span>}
                         </div>
                       </div>
-                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3 sm:px-4 sm:py-3 min-w-0">
+                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3.5 min-w-0">
                         <div className="text-[11px] font-sans text-slate-400">Toplam Maliyet</div>
                         <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-slate-200 tabular-nums break-words">
                           {showPnl ? formatTryInt(holdingsPnlSummary.cost) : '—'}
                         </div>
-                        <div className="text-[10.5px] font-sans text-slate-500 mt-0.5">
-                          {showPnl ? `${holdingsPnlSummary.tracked} pozisyon takip ediliyor` : 'Alış fiyatı girerek takip edin'}
+                        <div className="text-[10.5px] font-mono text-slate-500 mt-0.5">
+                          {showPnl ? `${holdingsPnlSummary.tracked} pozisyon` : 'Alış fiyatı yok'}
                         </div>
                       </div>
-                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3 sm:px-4 sm:py-3 min-w-0">
-                        <div className="text-[11px] font-sans text-slate-400">Toplam Kâr / Zarar</div>
+                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3.5 min-w-0">
+                        <div className="text-[11px] font-sans text-slate-400">Kâr / Zarar</div>
                         {showPnl ? (
-                          <>
-                            <div className={`mt-1 text-sm sm:text-base font-mono font-semibold tabular-nums break-words ${holdingsPnlSummary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                          <div className="mt-1 flex items-baseline gap-2 flex-wrap">
+                            <span className={`text-sm sm:text-base font-mono font-semibold tabular-nums ${holdingsPnlSummary.pnl >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
                               {holdingsPnlSummary.pnl >= 0 ? '+' : '-'}{formatTryInt(Math.abs(holdingsPnlSummary.pnl))}
-                            </div>
-                            <div className={`text-[11px] font-mono font-medium tabular-nums mt-0.5 ${holdingsPnlSummary.pnl >= 0 ? 'text-emerald-400/80' : 'text-rose-400/80'}`}>
-                              {holdingsPnlSummary.pnlPct != null ? formatPctSigned(holdingsPnlSummary.pnlPct) : '—'}
-                            </div>
-                          </>
+                            </span>
+                            {holdingsPnlSummary.pnlPct != null && (
+                              <span className={`text-[11px] font-mono font-medium tabular-nums ${holdingsPnlSummary.pnl >= 0 ? 'text-emerald-400/80' : 'text-rose-400/80'}`}>
+                                {formatPctSigned(holdingsPnlSummary.pnlPct)}
+                              </span>
+                            )}
+                          </div>
                         ) : (
-                          <>
-                            <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-slate-500">—</div>
-                            <div className="text-[10.5px] font-sans text-slate-500 mt-0.5">Lot ve alış fiyatı bekleniyor</div>
-                          </>
+                          <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-slate-500">—</div>
                         )}
+                        <div className="text-[10.5px] font-mono text-slate-500 mt-0.5">
+                          {showPnl ? 'Gerçekleşmemiş' : 'Lot ve maliyet girin'}
+                        </div>
                       </div>
-                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3 sm:px-4 sm:py-3 min-w-0">
-                        <div className="text-[11px] font-sans text-slate-400">Hedef Değer (Adil)</div>
+                      <div className="bg-[#151821] border border-[#232834] rounded-xl p-3.5 min-w-0">
+                        <div className="text-[11px] font-sans text-slate-400">Hedef Adil Değer</div>
                         <div className="mt-1 text-sm sm:text-base font-mono font-semibold text-slate-200 tabular-nums break-words">
                           {allocResult.impliedPortfolioFairValueTry > 0 ? formatTryInt(allocResult.impliedPortfolioFairValueTry) : '—'}
                         </div>
-                        {allocResult.existingPortfolioValueTry > 0 && allocResult.impliedPortfolioFairValueTry > 0 ? (
-                          <div className="text-[11px] font-mono text-emerald-400/85 tabular-nums mt-0.5">
-                            {formatPctSigned(((allocResult.impliedPortfolioFairValueTry - allocResult.finalPortfolioValueTry) / Math.max(1, allocResult.finalPortfolioValueTry)) * 100)} potansiyel
-                          </div>
-                        ) : (
-                          <div className="text-[10.5px] font-sans text-slate-500 mt-0.5">Mevcut lotların adil değeri</div>
-                        )}
+                        <div className="text-[10.5px] font-mono text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          {allocResult.existingPortfolioValueTry > 0 && allocResult.impliedPortfolioFairValueTry > 0 && (
+                            <span className="text-emerald-400">
+                              {formatPctSigned(((allocResult.impliedPortfolioFairValueTry - allocResult.finalPortfolioValueTry) / Math.max(1, allocResult.finalPortfolioValueTry)) * 100)}
+                            </span>
+                          )}
+                          {avgScore !== null && (
+                            <span>
+                              {allocResult.existingPortfolioValueTry > 0 && allocResult.impliedPortfolioFairValueTry > 0 ? '· ' : ''}
+                              Skor {avgScore}/100
+                            </span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -9894,11 +9924,6 @@ export default function ValuationTerminal({
                                   className="w-28 bg-transparent text-xs font-mono font-semibold text-white focus:outline-none tabular-nums"
                                 />
                               </div>
-                              {isTopUp && (
-                                <span className="text-[11px] font-sans text-slate-500">
-                                  Hedef ağırlığın altında kalan hisselere otomatik dağıtılır
-                                </span>
-                              )}
                             </div>
 
                             <div className="flex items-center justify-between xl:justify-end gap-3 flex-wrap">
@@ -10466,8 +10491,8 @@ export default function ValuationTerminal({
                     </div>
                   )}
 
-                  {/* 4-KART KPI KOMUTA ŞERİDİ */}
-                  {totalCount > 0 && (
+                  {/* 4-KART KPI KOMUTA ŞERİDİ (Yalnızca Favoriler için; Portföyüm'de kendi finansal özet kartı var) */}
+                  {!isPortfolio && totalCount > 0 && (
                     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
                       {/* KPI 1: Karar Dağılımı */}
                       <div className="fv-kpi-card bg-[#101319] border border-[#232834] rounded-xl p-3.5 space-y-2">
@@ -10965,7 +10990,7 @@ export default function ValuationTerminal({
                                       <p className="text-xs text-slate-400 font-sans">{sig.reason}</p>
                                     </div>
 
-                                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                                      <div className="flex items-center gap-2 shrink-0 flex-wrap">
                                       {sig.suggestedReplacement && (
                                         <button
                                           type="button"
@@ -10974,8 +10999,18 @@ export default function ValuationTerminal({
                                         >
                                           <RefreshCw className="w-3.5 h-3.5" />
                                           <span>
-                                            Değiştir: {sig.candidate.ticker} → {sig.suggestedReplacement.ticker} ({formatPctSigned(sig.suggestedReplacement.upsidePct)})
+                                            {sig.candidate.ticker} → {sig.suggestedReplacement.ticker} ({formatPctSigned(sig.suggestedReplacement.upsidePct)})
                                           </span>
+                                        </button>
+                                      )}
+                                      {sig.sameSectorReplacement && (
+                                        <button
+                                          type="button"
+                                          onClick={() => swapPortfolioTicker(sig.candidate.ticker, sig.sameSectorReplacement!.ticker)}
+                                          title={`Aynı sektör (${sig.candidate.sectorName}) içindeki en güçlü AL alternatifi`}
+                                          className="px-2.5 py-1.5 rounded-lg bg-[#101319] hover:bg-[#1e2430] text-emerald-300 border border-emerald-500/35 text-xs font-medium flex items-center gap-1 cursor-pointer transition-colors"
+                                        >
+                                          <span>Sektör İçi: {sig.sameSectorReplacement.ticker} ({formatPctSigned(sig.sameSectorReplacement.upsidePct)})</span>
                                         </button>
                                       )}
                                       <button
@@ -11014,7 +11049,19 @@ export default function ValuationTerminal({
                                         <span className="font-semibold text-white">{h.candidate.ticker}</span>
                                         <span className="text-slate-400 font-sans ml-2">{h.statusLabel}</span>
                                       </div>
-                                      <span className="text-emerald-400 font-semibold shrink-0">{formatPctSigned(h.candidate.upsidePct)}</span>
+                                      <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                                        {h.sameSectorUpgrade && (
+                                          <button
+                                            type="button"
+                                            onClick={() => swapPortfolioTicker(h.candidate.ticker, h.sameSectorUpgrade!.ticker)}
+                                            title={`${h.candidate.sectorName} sektöründe NÖTR yerine AL alternatifi (${h.sameSectorUpgrade.ticker})`}
+                                            className="px-2 py-0.5 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[11px] font-sans font-medium cursor-pointer transition-colors"
+                                          >
+                                            Sektör Upgrade → {h.sameSectorUpgrade.ticker} ({formatPctSigned(h.sameSectorUpgrade.upsidePct)})
+                                          </button>
+                                        )}
+                                        <span className="text-emerald-400 font-semibold">{formatPctSigned(h.candidate.upsidePct)}</span>
+                                      </div>
                                     </div>
                                   ))}
                                 </div>
@@ -11273,18 +11320,13 @@ export default function ValuationTerminal({
                 <>
                 {/* HEDEF FİYATA ULAŞAN / DEĞİŞİM GEREKTİREN HİSSE UYARISI (Yalnızca Portföyüm'de) */}
                 {isPortfolio && rotateAlerts.length > 0 && (
-                  <div className="bg-[#151821] border border-[#232834] border-l-2 border-l-rose-400 rounded-xl p-4 space-y-3">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#232834]">
-                      <div className="flex items-center gap-2.5">
+                  <div className="bg-[#151821] border border-[#232834] border-l-2 border-l-rose-400 rounded-xl p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
                         <span className="w-1.5 h-1.5 rounded-full bg-rose-400 shrink-0" />
-                        <div>
-                          <h3 className="text-xs font-semibold text-white font-sans">
-                            Hedefe Yaklaşan veya Değişim Gerektiren Hisseler ({rotateAlerts.length})
-                          </h3>
-                          <p className="text-[11px] text-slate-400 font-sans">
-                            Adil değer hedefine ulaşan veya kalitesi bozulan pozisyonları tek tıkla Model Portföy adayıyla değiştirebilirsiniz.
-                          </p>
-                        </div>
+                        <h3 className="text-xs font-semibold text-white font-sans">
+                          Rotasyon Sinyali ({rotateAlerts.length})
+                        </h3>
                       </div>
                       <button
                         type="button"
@@ -11292,9 +11334,9 @@ export default function ValuationTerminal({
                           setPortfolioWorkspaceTab('architect');
                           setArchitectTierFilter('ROTATION');
                         }}
-                        className="px-3 py-1.5 rounded-lg bg-[#101319] hover:bg-[#1e2430] text-slate-200 border border-[#2a3140] text-xs font-medium cursor-pointer self-start sm:self-auto transition-colors"
+                        className="text-[11px] font-sans font-medium text-slate-300 hover:text-white cursor-pointer transition-colors"
                       >
-                        Değişim Önerilerini Gör
+                        Tüm Değişimler →
                       </button>
                     </div>
 
@@ -11302,40 +11344,50 @@ export default function ValuationTerminal({
                       {rotateAlerts.map(sig => (
                         <div
                           key={sig.candidate.ticker}
-                          className="px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5"
+                          className="px-3.5 py-2 flex flex-col lg:flex-row lg:items-center justify-between gap-2"
                         >
-                          <div className="min-w-0 space-y-0.5">
-                            <div className="flex items-center gap-2 flex-wrap font-mono text-xs">
-                              <span className="font-semibold text-sm text-white">{sig.candidate.ticker}</span>
-                              <span className="text-slate-400">
-                                ₺{sig.candidate.price.toFixed(2)} → Adil ₺{sig.candidate.fairValue.toFixed(2)}
-                              </span>
-                              <span className={`font-semibold ${
-                                sig.candidate.upsidePct <= 0 ? 'text-rose-400' : 'text-amber-300'
-                              }`}>
-                                {formatPctSigned(sig.candidate.upsidePct)}
-                              </span>
-                            </div>
-                            <p className="text-xs text-slate-400 font-sans">{sig.reason}</p>
+                          <div className="min-w-0 flex items-center gap-2.5 flex-wrap font-mono text-xs">
+                            <span className="font-semibold text-white">{sig.candidate.ticker}</span>
+                            <span className="text-slate-400">
+                              ₺{sig.candidate.price.toFixed(2)} / Adil ₺{sig.candidate.fairValue.toFixed(2)}
+                            </span>
+                            <span className={`font-semibold ${
+                              sig.candidate.upsidePct <= 0 ? 'text-rose-400' : 'text-amber-300'
+                            }`}>
+                              {formatPctSigned(sig.candidate.upsidePct)}
+                            </span>
+                            <span className="text-[11px] text-slate-400 font-sans truncate max-w-md" title={sig.reason}>
+                              · {sig.reason}
+                            </span>
                           </div>
 
-                          <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                          <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
                             {sig.suggestedReplacement && (
                               <button
                                 type="button"
                                 onClick={() => swapPortfolioTicker(sig.candidate.ticker, sig.suggestedReplacement!.ticker)}
-                                className="fv-btn-primary px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                                className="fv-btn-primary px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 cursor-pointer"
                               >
-                                <RefreshCw className="w-3.5 h-3.5" />
+                                <RefreshCw className="w-3 h-3" />
                                 <span>
-                                  Değiştir: {sig.candidate.ticker} → {sig.suggestedReplacement.ticker} ({formatPctSigned(sig.suggestedReplacement.upsidePct)})
+                                  {sig.candidate.ticker} → {sig.suggestedReplacement.ticker} ({formatPctSigned(sig.suggestedReplacement.upsidePct)})
                                 </span>
+                              </button>
+                            )}
+                            {sig.sameSectorReplacement && (
+                              <button
+                                type="button"
+                                onClick={() => swapPortfolioTicker(sig.candidate.ticker, sig.sameSectorReplacement!.ticker)}
+                                title={`Aynı sektör (${sig.candidate.sectorName}) içindeki en güçlü AL alternatifi`}
+                                className="px-2 py-1 rounded-md bg-[#151821] hover:bg-[#1e2430] text-emerald-300 border border-emerald-500/35 text-[11px] font-medium cursor-pointer transition-colors"
+                              >
+                                Sektör İçi: {sig.sameSectorReplacement.ticker} ({formatPctSigned(sig.sameSectorReplacement.upsidePct)})
                               </button>
                             )}
                             <button
                               type="button"
                               onClick={() => openReport(sig.candidate.reportId, sig.candidate.ticker)}
-                              className="px-2.5 py-1.5 rounded-lg bg-[#151821] hover:bg-[#1e2430] text-slate-300 hover:text-white border border-[#232834] text-xs font-medium cursor-pointer transition-colors"
+                              className="px-2 py-1 rounded-md bg-[#151821] hover:bg-[#1e2430] text-slate-300 hover:text-white border border-[#232834] text-[11px] font-medium cursor-pointer transition-colors"
                             >
                               İncele
                             </button>
@@ -11563,18 +11615,29 @@ export default function ValuationTerminal({
                                 </th>
                               </>
                             )}
-                            <th onClick={() => toggleSavedSort('price')} className="py-3 px-3 text-right cursor-pointer select-none hover:text-white">
-                              <span className="inline-flex items-center justify-end gap-1 w-full">
-                                <span>Fiyat</span>
-                                {savedTableSort.key === 'price' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
-                              </span>
-                            </th>
-                            <th onClick={() => toggleSavedSort('fairValue')} className="py-3 px-3 text-right cursor-pointer select-none hover:text-white">
-                              <span className="inline-flex items-center justify-end gap-1 w-full">
-                                <span>Adil Değer</span>
-                                {savedTableSort.key === 'fairValue' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
-                              </span>
-                            </th>
+                            {isPortfolio ? (
+                              <th onClick={() => toggleSavedSort('price')} className="py-3 px-3 text-right cursor-pointer select-none hover:text-white">
+                                <span className="inline-flex items-center justify-end gap-1 w-full">
+                                  <span>Fiyat / Adil</span>
+                                  {savedTableSort.key === 'price' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
+                                </span>
+                              </th>
+                            ) : (
+                              <>
+                                <th onClick={() => toggleSavedSort('price')} className="py-3 px-3 text-right cursor-pointer select-none hover:text-white">
+                                  <span className="inline-flex items-center justify-end gap-1 w-full">
+                                    <span>Fiyat</span>
+                                    {savedTableSort.key === 'price' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
+                                  </span>
+                                </th>
+                                <th onClick={() => toggleSavedSort('fairValue')} className="py-3 px-3 text-right cursor-pointer select-none hover:text-white">
+                                  <span className="inline-flex items-center justify-end gap-1 w-full">
+                                    <span>Adil Değer</span>
+                                    {savedTableSort.key === 'fairValue' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
+                                  </span>
+                                </th>
+                              </>
+                            )}
                             <th onClick={() => toggleSavedSort('discount')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
                               <span className="inline-flex items-center justify-center gap-1 w-full">
                                 <span>Potansiyel</span>
@@ -11593,12 +11656,14 @@ export default function ValuationTerminal({
                                 {savedTableSort.key === 'decision' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
                               </span>
                             </th>
-                            <th onClick={() => toggleSavedSort('date')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
-                              <span className="inline-flex items-center justify-center gap-1 w-full">
-                                <span>Tarih</span>
-                                {savedTableSort.key === 'date' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
-                              </span>
-                            </th>
+                            {!isPortfolio && (
+                              <th onClick={() => toggleSavedSort('date')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
+                                <span className="inline-flex items-center justify-center gap-1 w-full">
+                                  <span>Tarih</span>
+                                  {savedTableSort.key === 'date' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
+                                </span>
+                              </th>
+                            )}
                             <th className="py-3 px-4 text-right">İşlem</th>
                           </tr>
                         </thead>
@@ -11788,9 +11853,14 @@ export default function ValuationTerminal({
                                       {(() => {
                                         const pnlInfo = getPositionPnl(symUpper, priceNum);
                                         if (pnlInfo.pnl == null) {
-                                          return pnlInfo.shares > 0 && pnlInfo.curPrice > 0 ? (
-                                            <span className="text-[10.5px] text-slate-500">Alış fiyatı girin</span>
-                                          ) : <span className="text-slate-500">—</span>;
+                                          return (
+                                            <span
+                                              className="text-slate-500"
+                                              title={pnlInfo.shares > 0 ? 'K/Z takibi için alış fiyatı girin' : undefined}
+                                            >
+                                              —
+                                            </span>
+                                          );
                                         }
                                         const up = pnlInfo.pnl >= 0;
                                         return (
@@ -11805,35 +11875,68 @@ export default function ValuationTerminal({
                                         );
                                       })()}
                                     </td>
-                                    <td className="py-3 px-3 text-right font-mono text-xs">
-                                      {hAlloc ? (
-                                        hAlloc.isSkippedForRotation ? (
-                                          <span className="text-[11px] font-medium text-amber-300">
-                                            {hAlloc.skipReason || '0 ₺ Alım'}
-                                          </span>
-                                        ) : isTopUpMode ? (
-                                          <div>
-                                            <div className="text-emerald-400 font-semibold">+{formatTryInt(hAlloc.orderAmountTry)}</div>
-                                            <div className="text-[10.5px] text-slate-400">
-                                              +{hAlloc.orderLots} Lot · Top: {formatTryInt(hAlloc.finalValueTry)}
-                                            </div>
+                                    <td className="py-3 px-3 text-right font-mono text-xs" onClick={(e) => e.stopPropagation()}>
+                                      {hAlloc ? (() => {
+                                        const isHardExit = hAlloc.candidate.decision === 'ALMA' || hAlloc.candidate.isValueTrap;
+                                        const dcaLocked = Boolean(hAlloc.isDcaLocked);
+                                        return (
+                                          <div className="inline-flex flex-col items-end gap-1">
+                                            {hAlloc.isSkippedForRotation ? (
+                                              <span className="text-[11px] font-medium text-amber-300">
+                                                {hAlloc.skipReason || '0 ₺ Alım'}
+                                              </span>
+                                            ) : isTopUpMode ? (
+                                              <div>
+                                                <div className="text-emerald-400 font-semibold">+{formatTryInt(hAlloc.orderAmountTry)}</div>
+                                                <div className="text-[10.5px] text-slate-400">
+                                                  +{hAlloc.orderLots} Lot · Top: {formatTryInt(hAlloc.finalValueTry)}
+                                                </div>
+                                              </div>
+                                            ) : (
+                                              <div>
+                                                <div className="text-white font-semibold">{formatTryInt(hAlloc.orderAmountTry)}</div>
+                                                <div className="text-[10.5px] text-slate-400">{hAlloc.orderLots} Lot</div>
+                                              </div>
+                                            )}
+                                            {isTopUpMode && !isHardExit && (dcaLocked || hAlloc.isSkippedForRotation) && (
+                                              <button
+                                                type="button"
+                                                onClick={() => toggleHoldingDcaLock(symUpper)}
+                                                title={
+                                                  dcaLocked
+                                                    ? 'Aylık Biriktir (DCA) aktif — hedefe yaklaşsa bile ilave alımlara dahil edilir'
+                                                    : 'Hedefe yakın/faiz altı olsa bile aylık ilave alımlara dahil etmek için kilitle'
+                                                }
+                                                className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-medium border cursor-pointer transition-colors ${
+                                                  dcaLocked
+                                                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                                                    : 'bg-[#101319] border-[#232834] text-slate-400 hover:text-emerald-300 hover:border-emerald-500/40'
+                                                }`}
+                                              >
+                                                {dcaLocked ? '✓ Aylık DCA' : '+ Aylık DCA'}
+                                              </button>
+                                            )}
                                           </div>
-                                        ) : (
-                                          <div>
-                                            <div className="text-white font-semibold">{formatTryInt(hAlloc.orderAmountTry)}</div>
-                                            <div className="text-[10.5px] text-slate-400">{hAlloc.orderLots} Lot</div>
-                                          </div>
-                                        )
-                                      ) : <span className="text-slate-500">—</span>}
+                                        );
+                                      })() : <span className="text-slate-500">—</span>}
                                     </td>
                                   </>
                                 )}
-                                <td className="py-3 px-3 text-right font-mono font-medium text-white">
-                                  {priceNum > 0 ? `₺${priceNum.toFixed(2)}` : '—'}
-                                </td>
-                                <td className="py-3 px-3 text-right font-mono font-medium text-slate-300">
-                                  {fairVal > 0 ? `₺${fairVal.toFixed(2)}` : '—'}
-                                </td>
+                                {isPortfolio ? (
+                                  <td className="py-3 px-3 text-right font-mono">
+                                    <div className="font-medium text-white">{priceNum > 0 ? `₺${priceNum.toFixed(2)}` : '—'}</div>
+                                    <div className="text-[11px] text-slate-400">{fairVal > 0 ? `Adil ₺${fairVal.toFixed(2)}` : '—'}</div>
+                                  </td>
+                                ) : (
+                                  <>
+                                    <td className="py-3 px-3 text-right font-mono font-medium text-white">
+                                      {priceNum > 0 ? `₺${priceNum.toFixed(2)}` : '—'}
+                                    </td>
+                                    <td className="py-3 px-3 text-right font-mono font-medium text-slate-300">
+                                      {fairVal > 0 ? `₺${fairVal.toFixed(2)}` : '—'}
+                                    </td>
+                                  </>
+                                )}
                                 <td className="py-3 px-3 text-center">
                                   <div className="inline-flex flex-col items-center gap-0.5">
                                     {discount !== null ? (
@@ -11870,9 +11973,11 @@ export default function ValuationTerminal({
                                     {item.decision || 'NÖTR'}
                                   </span>
                                 </td>
-                                <td className="py-3 px-3 text-center font-mono text-[11px] text-slate-400">
-                                  {formatAnalysisDate(item.createdAt) || '—'}
-                                </td>
+                                {!isPortfolio && (
+                                  <td className="py-3 px-3 text-center font-mono text-[11px] text-slate-400">
+                                    {formatAnalysisDate(item.createdAt) || '—'}
+                                  </td>
+                                )}
                                 <td className="py-3 px-4 text-right">
                                   <div className="inline-flex items-center gap-1">
                                     <button

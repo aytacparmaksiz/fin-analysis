@@ -64,21 +64,88 @@ export function buildPortfolioAlerts(params: {
     const hist = Array.isArray(ext.financial_history) ? ext.financial_history : [];
     const latestHist = hist.length > 0 ? hist[hist.length - 1] : null;
 
-    // 1. Karar Değişimi (son snapshot vs güncel karar)
+    // 1. Karar Değişimi (son snapshot vs güncel karar — nedenini tarih/skor/fiyat/adil değer ile göster)
     const prevSnaps = Array.isArray((ext as any).analysis_history) ? (ext as any).analysis_history : [];
     const curDec = String(rep.decision || val.final_decision || 'NÖTR').trim().toUpperCase();
     if (prevSnaps.length > 0) {
-      const prevDec = String(prevSnaps[0]?.decision || '').trim().toUpperCase();
+      const prevSnap = prevSnaps[0];
+      const prevDec = String(prevSnap?.decision || '').trim().toUpperCase();
       if (prevDec && prevDec !== curDec) {
         const downgraded = (prevDec === 'AL' && curDec !== 'AL') || curDec === 'ALMA';
+        const parseScoreInt = (v: unknown): number | null => {
+          if (typeof v === 'number' && Number.isFinite(v)) return Math.round(v);
+          if (typeof v === 'string') {
+            const m = v.match(/(\d+(?:[.,]\d+)?)/);
+            if (m) {
+              const n = Number(m[1].replace(',', '.'));
+              return Number.isFinite(n) ? Math.round(n) : null;
+            }
+          }
+          return null;
+        };
+
+        const prevPeriod = String(prevSnap?.period || '').trim();
+        const curPeriod = String(rep.period || ext.reporting_period || '').trim();
+        const prevScore = parseScoreInt(prevSnap?.score);
+        const curScore = parseScoreInt(rep.score ?? val.score ?? (ext as any).score);
+        const prevPrice = parseFinancialNumber(prevSnap?.price);
+        const curPrice = parseFinancialNumber(rep.price);
+        const prevFV = parseFinancialNumber(prevSnap?.fairValue);
+        const curFV = parseFinancialNumber(rep.fairValue ?? val.fair_value);
+
+        const priceDiffPct =
+          prevPrice && prevPrice > 0 && curPrice && curPrice > 0
+            ? Math.abs((curPrice - prevPrice) / prevPrice) * 100
+            : null;
+        const fvDiffPct =
+          prevFV && prevFV > 0 && curFV && curFV > 0
+            ? Math.abs((curFV - prevFV) / prevFV) * 100
+            : null;
+
+        let detail: string;
+        if (
+          prevPeriod &&
+          curPeriod &&
+          prevPeriod === curPeriod &&
+          (priceDiffPct == null || priceDiffPct < 1) &&
+          (fvDiffPct == null || fvDiffPct < 1) &&
+          prevScore != null &&
+          curScore != null &&
+          prevScore !== curScore
+        ) {
+          const priceStr = curPrice != null ? ` · Fiyat ₺${curPrice.toFixed(2)}` : '';
+          const fvStr = curFV != null ? ` · Adil ₺${curFV.toFixed(2)}` : '';
+          detail = `${curPeriod} (model güncellemesi) · Skor ${prevScore}→${curScore}/100${priceStr}${fvStr}`;
+        } else {
+          const parts: string[] = [];
+          if (prevPeriod && curPeriod && prevPeriod !== curPeriod) {
+            parts.push(`${prevPeriod}→${curPeriod}`);
+          } else if (curPeriod) {
+            parts.push(curPeriod);
+          }
+          if (prevScore != null && curScore != null && prevScore !== curScore) {
+            parts.push(`Skor ${prevScore}→${curScore}/100`);
+          }
+          if (prevPrice != null && curPrice != null && priceDiffPct != null && priceDiffPct >= 1) {
+            parts.push(`Fiyat ₺${prevPrice.toFixed(2)}→₺${curPrice.toFixed(2)}`);
+          }
+          if (prevFV != null && curFV != null && fvDiffPct != null && fvDiffPct >= 1) {
+            parts.push(`Adil ₺${prevFV.toFixed(2)}→₺${curFV.toFixed(2)}`);
+          }
+          detail =
+            parts.length > 0
+              ? parts.join(' · ')
+              : `${sym} için önceki analiz kararı (${prevDec}) güncel dönemde ${curDec} olarak değişti.`;
+        }
+
         alerts.push({
           id: `${sym}_DEC_${prevDec}_${curDec}`,
           ticker: sym,
           type: 'DECISION_CHANGE',
           severity: downgraded ? 'HIGH' : 'INFO',
           scope,
-          title: `Karar Değişimi: ${prevDec} → ${curDec}`,
-          detail: `${sym} için önceki analiz kararı (${prevDec}) güncel dönemde ${curDec} olarak değişti.`,
+          title: `Karar: ${prevDec} → ${curDec}`,
+          detail,
         });
       }
     }
