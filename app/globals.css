@@ -2,23 +2,23 @@
 
 :root,
 [data-theme="dark"] {
-  --background: #0E1015;
-  --foreground: #E5E7EB;
-  --surface-canvas: #0E1015;
-  --surface-card: #151821;
-  --surface-subtle: #1C202B;
-  --surface-inset: #11131A;
-  --border-hairline: #232834;
-  --border-strong: #2F3646;
-  --text-primary: #F3F4F6;
-  --text-secondary: #9CA3AF;
-  --text-muted: #6B7280;
+  --background: #0A0C10;
+  --foreground: #E8EDF5;
+  --surface-canvas: #0A0C10;
+  --surface-card: #12161F;
+  --surface-subtle: #1A202D;
+  --surface-inset: #0E1118;
+  --border-hairline: #232A38;
+  --border-strong: #323C4F;
+  --text-primary: #F8FAFC;
+  --text-secondary: #CBD5E1;
+  --text-muted: #94A3B8;
   --chart-grid: #1F2430;
   --chart-axis: #9CA3AF;
-  --tooltip-bg: #151821;
+  --tooltip-bg: #12161F;
   --tooltip-border: #2E3440;
-  --bg-card: #151821;
-  --border-subtle: #2E3440;
+  --bg-card: #12161F;
+  --border-subtle: #2A3242;
 }
 
 [data-theme="light"] {
@@ -46,32 +46,41 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-ibm-plex-sans), 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-serif: var(--font-ibm-plex-sans), 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: var(--font-ibm-plex-sans), 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-ibm-plex-mono), 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-.font-mono,
-.font-sans,
-code,
-pre,
-kbd,
-samp {
+.font-sans {
   font-family: var(--font-ibm-plex-sans), 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif !important;
 }
 
 .font-mono,
+code,
+pre,
+kbd,
+samp {
+  font-family: var(--font-ibm-plex-mono), 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+}
+
 .tabular-nums,
 table td,
 table th {
   font-variant-numeric: tabular-nums;
 }
 
-/* Sabit Kurumsal Okunabilirlik Tabanı: 11px altı mikro etiketleri 11px'e standartlaştır */
+/* Sabit Kurumsal Okunabilirlik Tabanı */
 .text-\[8px\],
 .text-\[9px\],
 .text-\[10px\],
 .text-\[10\.5px\] {
-  font-size: 11px !important;
-  line-height: 1.35 !important;
+  font-size: 11.5px !important;
+  line-height: 1.4 !important;
+}
+
+.text-\[11px\] {
+  font-size: 12px !important;
+  line-height: 1.42 !important;
 }
 
 body {
@@ -123,17 +132,32 @@ p, li {
   color: var(--foreground);
 }
 
-/* Subtext & Description Contrast Safeguard */
+/* Subtext & Description Contrast Safeguard (WCAG AA+) */
 [data-theme="dark"] .text-slate-400,
 .text-slate-400 {
-  color: #94a3b8;
+  color: #A6B4C8;
 }
 
 [data-theme="dark"] .text-slate-500 {
-  color: #8896ab;
+  color: #8A99AF;
 }
 
-/* Kurumsal Rakam Hizalaması (Tabular Numerals) */
+/* Kurumsal Rakam Hizalaması & Tablo Okunabilirliği */
+table {
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+table thead th {
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  font-weight: 600;
+}
+
+table tbody td {
+  vertical-align: middle;
+}
+
 table,
 th,
 td,
@@ -144,13 +168,13 @@ input[type="number"],
   font-variant-numeric: tabular-nums;
 }
 
-/* Kurumsal Keskin Köşe Mimarisi (Koyfin / Linear / FinChat) */
+/* Kurumsal Köşe Geometrisi */
 .rounded-2xl {
-  border-radius: 0.5rem;
+  border-radius: 0.75rem;
 }
 
 .rounded-xl {
-  border-radius: 0.375rem;
+  border-radius: 0.5rem;
 }
 
 /* Gölge Gürültüsünü Azaltma */
@@ -165,8 +189,8 @@ input[type="number"],
    Koyfin / Linear / FinChat Matte Obsidian & Zinc Palette
    ========================================================================== */
 [data-theme="dark"] .theme-canvas {
-  background-color: #0E1015 !important;
-  color: #E5E7EB;
+  background-color: #0A0C10 !important;
+  color: #E8EDF5;
 }
 
 [data-theme="dark"] [class*="bg-slate-950"] {
@@ -852,7 +876,8 @@ input[type="number"],
   }
 }
 
-/* === Unified panel palette (dark): all ad-hoc hex surfaces map to 3 tokens === */
+/* === Unified panel palette (dark): all ad-hoc hex surfaces map to 4 tokens === */
+[data-theme="dark"] .bg-\[\#101319\] { background-color: var(--surface-inset) !important; }
 [data-theme="dark"] .bg-\[\#0d1015\] { background-color: var(--surface-card) !important; }
 [data-theme="dark"] .bg-\[\#0e1015\] { background-color: var(--surface-card) !important; }
 [data-theme="dark"] .bg-\[\#101216\] { background-color: var(--surface-card) !important; }
