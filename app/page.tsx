@@ -99,6 +99,7 @@ import { computeModelBacktestScorecard } from '@/lib/backtest-engine';
 import BacktestScorecardPanel from './components/backtest-scorecard';
 import { buildPortfolioAlerts } from '@/lib/alert-center';
 import AlertCenterPanel from './components/alert-center-panel';
+import DecisionBadge from './components/decision-badge';
 
 import {
   computeSectorValuationAndDrivers,
@@ -6881,7 +6882,7 @@ export default function ValuationTerminal({
                   ) : (
                     <div className="overflow-x-auto">
                     <table className="w-full text-xs text-left border-collapse">
-                      <thead className="bg-[#101319] border-b border-[#232834] text-slate-400 font-bold uppercase tracking-wider text-[11px]">
+                      <thead className="bg-[#101319] border-b border-[#232834] text-slate-400 font-semibold text-[11.5px]">
                         <tr>
                           <th className="p-3.5 pl-5">Sıra</th>
                           <th 
@@ -12851,20 +12852,20 @@ export default function ValuationTerminal({
         >
           <div
             data-testid="fv-compare-modal"
-            className="fv-modal-panel bg-[#12151c] border border-[#2e3440] rounded-2xl w-full max-w-5xl max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
+            className="fv-modal-panel bg-[#12161F] border border-[#232A38] rounded-2xl w-full max-w-5xl max-h-[90dvh] flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 px-5 py-3.5 bg-[#101319] border-b border-[#232834]">
+            <div className="flex items-center justify-between gap-3 px-5 py-3.5 bg-[#0E1118] border-b border-[#232A38]">
               <div className="flex items-center gap-2.5">
-                <Scale className="w-4 h-4 text-cyan-400" />
-                <h3 className="text-sm sm:text-base font-bold text-white font-sans">
-                  Yan Yana Şirket Değerleme &amp; Adli Matris Kıyaslaması ({compareTickers.length} Şirket)
+                <Scale className="w-4 h-4 text-emerald-400" />
+                <h3 className="text-sm sm:text-base font-semibold text-white font-sans">
+                  Yan Yana Şirket Kıyaslaması ({compareTickers.length} Şirket)
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setIsCompareModalOpen(false)}
-                className="p-1.5 rounded-xl bg-[#1a1e26] hover:bg-[#252b36] text-slate-300 hover:text-white border border-[#2e3440] cursor-pointer"
+                className="p-1.5 rounded-xl bg-[#1A202D] hover:bg-[#232A38] text-slate-300 hover:text-white border border-[#232A38] cursor-pointer"
                 aria-label="Kıyaslamayı kapat"
               >
                 <X className="w-4 h-4" />
@@ -12872,12 +12873,12 @@ export default function ValuationTerminal({
             </div>
 
             <div className="overflow-auto p-4 sm:p-6">
-              <div className={`grid gap-4 ${compareTickers.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-3'}`}>
-                {compareTickers.map(tk => {
+              {(() => {
+                const rows = compareTickers.map((tk) => {
                   const rep = findLatestReportByTicker(savedReports, tk);
                   const pr = rep ? (parseFinancialNumber(rep.price) ?? 0) : 0;
                   const fv = rep ? (parseFinancialNumber(rep.fairValue) ?? 0) : 0;
-                  const disc = (fv > 0 && pr > 0) ? Number((((fv - pr) / pr) * 100).toFixed(1)) : null;
+                  const disc = fv > 0 && pr > 0 ? Number((((fv - pr) / pr) * 100).toFixed(1)) : null;
                   const sc = rep ? parseNumericScore(rep.score) : null;
                   const dec = (rep?.decision || 'NÖTR').toUpperCase();
                   const hist = Array.isArray(rep?.extractedData?.financial_history) ? rep!.extractedData.financial_history : [];
@@ -12888,100 +12889,126 @@ export default function ValuationTerminal({
                   const tDebt = parseFinancialNumber(latest?.total_debt);
                   const cEq = parseFinancialNumber(latest?.cash_and_equivalents);
                   const netD = parseFinancialNumber(latest?.net_debt) ?? (tDebt != null && cEq != null ? tDebt - cEq : null);
+                  return { tk, rep, pr, fv, disc, sc, dec, margin: margin != null ? Number(margin) : null, ret: ret != null ? Number(ret) : null, ocf, netD };
+                });
 
-                  return (
-                    <div key={tk} className="bg-[#161a23] border border-[#2a3140] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
-                      <div className="space-y-3">
-                        <div className="flex items-start justify-between gap-2 border-b border-[#262c38] pb-3">
-                          <div className="min-w-0">
-                            <div className="font-mono font-black text-lg text-white">{tk}</div>
-                            <div className="text-[11px] text-slate-400 font-sans truncate">
-                              {rep ? getCompanySectorDisplayName(tk, rep.sector) : 'Analiz Bulunamadı'}
+                const maxOf = (vals: Array<number | null>): number | null => {
+                  const valid = vals.filter((v): v is number => v !== null && Number.isFinite(v));
+                  return valid.length >= 2 ? Math.max(...valid) : null;
+                };
+                const bestDisc = maxOf(rows.map((r) => r.disc));
+                const bestScore = maxOf(rows.map((r) => r.sc));
+                const bestMargin = maxOf(rows.map((r) => r.margin));
+                const bestRet = maxOf(rows.map((r) => r.ret));
+                const bestOcf = maxOf(rows.map((r) => r.ocf));
+
+                return (
+                  <div className={`grid gap-4 ${compareTickers.length === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-3'}`}>
+                    {rows.map(({ tk, rep, pr, fv, disc, sc, dec, margin, ret, ocf, netD }) => (
+                      <div key={tk} className="bg-[#12161F] border border-[#232A38] rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4">
+                        <div className="space-y-3">
+                          <div className="flex items-start justify-between gap-2 border-b border-[#232A38] pb-3">
+                            <div className="min-w-0">
+                              <div className="font-mono font-bold text-lg text-white">{tk}</div>
+                              <div className="text-[11px] text-slate-400 font-sans truncate">
+                                {rep ? getCompanySectorDisplayName(tk, rep.sector) : 'Analiz Bulunamadı'}
+                              </div>
                             </div>
+                            {rep && <DecisionBadge decision={dec} />}
                           </div>
-                          {rep && (
-                            <span className={`px-2 py-0.5 rounded-md text-xs font-mono font-bold border ${
-                              dec === 'AL' ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/35' :
-                              dec === 'ALMA' ? 'bg-rose-500/15 text-rose-400 border-rose-500/35' :
-                              'bg-amber-500/15 text-amber-300 border-amber-500/35'
-                            }`}>
-                              {dec}
-                            </span>
+
+                          {rep ? (
+                            <div className="space-y-2 text-xs font-mono">
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">Dönem:</span>
+                                <span className="text-slate-200">{rep.period || '—'}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">Piyasa Fiyatı:</span>
+                                <span className="text-white font-bold">{pr > 0 ? `₺${pr.toFixed(2)}` : '—'}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">Adil Değer:</span>
+                                <span className="text-[#f5c242] font-bold">{fv > 0 ? `₺${fv.toFixed(2)}` : '—'}</span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">Potansiyel:</span>
+                                <span className={`font-bold inline-flex items-center ${disc == null ? 'text-slate-400' : disc >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
+                                  {bestDisc !== null && disc === bestDisc && (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1.5" title="Kıyaslamada en yüksek" />
+                                  )}
+                                  {disc != null ? `${disc >= 0 ? '+' : ''}%${disc}` : '—'}
+                                </span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">Kalite Skoru:</span>
+                                <span className={`font-bold inline-flex items-center ${sc != null ? getScoreColorStyle(sc).text : 'text-slate-400'}`}>
+                                  {bestScore !== null && sc === bestScore && (
+                                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1.5" title="Kıyaslamada en yüksek" />
+                                  )}
+                                  {sc != null ? `${sc}/100` : '—'}
+                                </span>
+                              </div>
+                              <div className="pt-2 border-t border-[#232A38] space-y-1.5">
+                                <div className="flex justify-between">
+                                  <span className="text-slate-400">Operasyonel Marj:</span>
+                                  <span className="text-slate-200 inline-flex items-center">
+                                    {bestMargin !== null && margin === bestMargin && (
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1.5" title="Kıyaslamada en yüksek" />
+                                    )}
+                                    {margin != null ? `%${margin.toFixed(1)}` : '—'}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-slate-400">ROIC / ROE:</span>
+                                  <span className="text-slate-200 inline-flex items-center">
+                                    {bestRet !== null && ret === bestRet && (
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1.5" title="Kıyaslamada en yüksek" />
+                                    )}
+                                    {ret != null ? `%${ret.toFixed(1)}` : '—'}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-slate-400">Operasyonel Nakit:</span>
+                                  <span className={`inline-flex items-center ${ocf != null && ocf < 0 ? 'text-rose-400' : 'text-emerald-400'}`}>
+                                    {bestOcf !== null && ocf === bestOcf && (
+                                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block mr-1.5" title="Kıyaslamada en yüksek" />
+                                    )}
+                                    {ocf != null ? formatAmount(ocf, 'bin', false, '', '', rep.extractedData?.currency || 'TRY') : '—'}
+                                  </span>
+                                </div>
+                                <div className="flex justify-between">
+                                  <span className="text-slate-400">{netD != null && netD < 0 ? 'Net Nakit:' : 'Net Borç:'}</span>
+                                  <span className={netD != null && netD < 0 ? 'text-emerald-400' : 'text-slate-200'}>
+                                    {netD != null ? formatAmount(Math.abs(netD), 'bin', false, '', '', rep.extractedData?.currency || 'TRY') : '—'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="py-6 text-center text-xs text-slate-400 font-sans">
+                              Bu hisse için henüz analiz raporu bulunmuyor.
+                            </div>
                           )}
                         </div>
 
-                        {rep ? (
-                          <div className="space-y-2 text-xs font-mono">
-                            <div className="flex justify-between">
-                              <span className="text-slate-400">Dönem:</span>
-                              <span className="text-slate-200">{rep.period || '—'}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-slate-400">Piyasa Fiyatı:</span>
-                              <span className="text-white font-bold">{pr > 0 ? `₺${pr.toFixed(2)}` : '—'}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-slate-400">Adil Değer:</span>
-                              <span className="text-[#f5c242] font-bold">{fv > 0 ? `₺${fv.toFixed(2)}` : '—'}</span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-slate-400">Potansiyel:</span>
-                              <span className={`font-bold ${disc == null ? 'text-slate-400' : disc >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                                {disc != null ? `${disc >= 0 ? '+' : ''}%${disc}` : '—'}
-                              </span>
-                            </div>
-                            <div className="flex justify-between">
-                              <span className="text-slate-400">Kalite Skoru:</span>
-                              <span className={`font-bold ${sc != null ? getScoreColorStyle(sc).text : 'text-slate-400'}`}>
-                                {sc != null ? `${sc}/100` : '—'}
-                              </span>
-                            </div>
-                            <div className="pt-2 border-t border-[#232834] space-y-1.5">
-                              <div className="flex justify-between">
-                                <span className="text-slate-400">Operasyonel Marj:</span>
-                                <span className="text-slate-200">{margin != null ? `%${Number(margin).toFixed(1)}` : '—'}</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-400">ROIC / ROE:</span>
-                                <span className="text-slate-200">{ret != null ? `%${Number(ret).toFixed(1)}` : '—'}</span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-400">Operasyonel Nakit:</span>
-                                <span className={ocf != null && ocf < 0 ? 'text-rose-400' : 'text-emerald-400'}>
-                                  {ocf != null ? formatAmount(ocf, 'bin', false, '', '', rep.extractedData?.currency || 'TRY') : '—'}
-                                </span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-400">{netD != null && netD < 0 ? 'Net Nakit:' : 'Net Borç:'}</span>
-                                <span className={netD != null && netD < 0 ? 'text-emerald-400' : 'text-slate-200'}>
-                                  {netD != null ? formatAmount(Math.abs(netD), 'bin', false, '', '', rep.extractedData?.currency || 'TRY') : '—'}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        ) : (
-                          <div className="py-6 text-center text-xs text-slate-400 font-sans">
-                            Bu hisse için henüz analiz raporu bulunmuyor.
-                          </div>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsCompareModalOpen(false);
+                            if (rep) openReport(rep.id, rep.ticker);
+                            else handleOpenOrAnalyzeTicker(tk);
+                          }}
+                          className="w-full py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/22 text-emerald-400 border border-emerald-500/35 text-xs font-semibold font-sans flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <span>{rep ? 'Tam Raporu Aç' : 'Analiz Başlat'}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
                       </div>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setIsCompareModalOpen(false);
-                          if (rep) openReport(rep.id, rep.ticker);
-                          else handleOpenOrAnalyzeTicker(tk);
-                        }}
-                        className="w-full py-2 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/22 text-emerald-400 border border-emerald-500/35 text-xs font-bold font-sans flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <span>{rep ? 'Tam Raporu Aç' : 'Analiz Başlat'}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+                    ))}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         </div>

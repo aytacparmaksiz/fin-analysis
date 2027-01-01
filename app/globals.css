@@ -801,13 +801,50 @@ input[type="number"],
   background-image: none !important;
 }
 
-/* Recharts Açık Tema Eksen ve Izgara Okunabilirliği */
+/* Recharts Açık Tema & Kurumsal Tooltip Cilası */
 [data-theme="light"] .recharts-cartesian-axis-tick-value {
   fill: #475569 !important;
 }
 
 [data-theme="light"] .recharts-legend-item-text {
   color: #334155 !important;
+}
+
+.recharts-cartesian-grid line {
+  stroke-opacity: 0.45;
+}
+
+.recharts-default-tooltip {
+  background-color: var(--tooltip-bg) !important;
+  border: 1px solid var(--border-hairline) !important;
+  border-radius: 0.5rem !important;
+  box-shadow: 0 10px 24px -8px rgba(0, 0, 0, 0.45) !important;
+  font-variant-numeric: tabular-nums;
+}
+
+[data-theme="light"] .recharts-default-tooltip {
+  background-color: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.12) !important;
+}
+
+/* Faz 1-3 Yeni Yüzey Tokenları İçin Açık Tema Tam Uyumu */
+[data-theme="light"] [class*="bg-[#12161F]"] {
+  background-color: #FFFFFF !important;
+  box-shadow: 0 1px 3px 0 rgba(15, 23, 42, 0.05) !important;
+}
+[data-theme="light"] [class*="bg-[#1A202D]"],
+[data-theme="light"] [class*="bg-[#0E1118]"] {
+  background-color: #F1F5F9 !important;
+}
+[data-theme="light"] [class*="hover:bg-[#232A38]"]:hover {
+  background-color: #E2E8F0 !important;
+}
+[data-theme="light"] [class*="border-[#232A38]"] {
+  border-color: #E2E8F0 !important;
+}
+[data-theme="light"] [class*="border-[#323C4F]"] {
+  border-color: #CBD5E1 !important;
 }
 
 /* KaTeX Formül Stilleri */

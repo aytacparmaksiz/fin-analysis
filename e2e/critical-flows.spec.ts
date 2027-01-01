@@ -58,7 +58,7 @@ test.describe('Fin-Analiz Terminal Critical E2E Flows', () => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
-    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.goto('/', { waitUntil: 'load' });
     const portBtn = page.locator('button:visible', { hasText: 'Portföy' }).first();
     await expect(portBtn).toBeVisible();
     await portBtn.click();
