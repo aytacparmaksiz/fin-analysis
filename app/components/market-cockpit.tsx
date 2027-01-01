@@ -12,7 +12,8 @@ import {
   ArrowUpRight,
   Star,
   Clock,
-  Activity
+  Activity,
+  ChevronDown
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -108,6 +109,7 @@ function StockComparisonCard({
   const [card, setCard] = useState<CockpitCardData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [cardError, setCardError] = useState<string | null>(null);
+  const [showDetails, setShowDetails] = useState<boolean>(false);
   const abortRef = useRef<AbortController | null>(null);
 
   const loadCard = useCallback(async () => {
@@ -188,22 +190,6 @@ function StockComparisonCard({
           >
             <X className="w-3.5 h-3.5" />
           </button>
-        </div>
-
-        {/* Yüksek / Düşük / Önc. Kap. (Taban ve Tavan kaldırıldı) */}
-        <div className="grid grid-cols-3 gap-2 text-[11px] font-mono border-b border-[#20242d] pb-2">
-          <div>
-            <div className="text-slate-500 text-[10px]">Yüksek</div>
-            <div className="text-slate-200 font-medium">{card?.dayHigh ? fmtNum(card.dayHigh) : '—'}</div>
-          </div>
-          <div className="text-center">
-            <div className="text-slate-500 text-[10px]">Düşük</div>
-            <div className="text-slate-200 font-medium">{card?.dayLow ? fmtNum(card.dayLow) : '—'}</div>
-          </div>
-          <div className="text-right">
-            <div className="text-slate-500 text-[10px]">Önc. Kap.</div>
-            <div className="text-slate-200 font-medium">{card?.prevClose ? fmtNum(card.prevClose) : '—'}</div>
-          </div>
         </div>
       </div>
 
@@ -295,47 +281,89 @@ function StockComparisonCard({
         </div>
       </div>
 
-      {/* Temel Çarpanlar */}
-      <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] font-mono border-t border-[#20242d] pt-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-slate-400">F/K</span>
-          <span className="text-slate-100 font-semibold">{card?.multiples?.pe ? fmtNum(card.multiples.pe) : '—'}</span>
+      {/* Minimal Alt Özet + Detay Açılışı */}
+      <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#20242d] text-xs font-mono">
+        <div className="flex items-center gap-3 min-w-0 truncate">
+          <span className="text-slate-400">
+            F/K <strong className="text-slate-100 font-semibold">{card?.multiples?.pe ? fmtNum(card.multiples.pe) : '—'}</strong>
+          </span>
+          <span className="text-slate-700">·</span>
+          <span className="text-slate-400 truncate">
+            PD <strong className="text-slate-100 font-semibold">{formatMarketCapCompact(card?.multiples.marketCapTl)}</strong>
+          </span>
         </div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-slate-400">FD/FAVÖK</span>
-          <span className="text-slate-100 font-semibold">{card?.multiples?.evEbitda ? fmtNum(card.multiples.evEbitda) : '—'}</span>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-slate-400">PD/DD</span>
-          <span className="text-slate-100 font-semibold">{card?.multiples?.pb ? fmtNum(card.multiples.pb) : '—'}</span>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-slate-400 whitespace-nowrap">Piy. Değ.</span>
-          <span className="text-slate-100 font-semibold whitespace-nowrap">{formatMarketCapCompact(card?.multiples.marketCapTl)}</span>
-        </div>
+        <button
+          type="button"
+          aria-expanded={showDetails}
+          onClick={() => setShowDetails((prev) => !prev)}
+          className="inline-flex items-center gap-1 text-[11px] font-sans font-medium text-slate-400 hover:text-white cursor-pointer shrink-0"
+        >
+          <span>{showDetails ? 'Gizle' : 'Detay'}</span>
+          <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showDetails ? 'rotate-180' : ''}`} />
+        </button>
       </div>
 
-      {/* Performans Izgarası (1H, 1A, 3A, 6A, YTD, 1Y) */}
-      <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#20242d] text-[10.5px] font-mono">
-        {[
-          { label: '1H', val: card?.perf.w1 },
-          { label: '1A', val: card?.perf.m1 },
-          { label: '3A', val: card?.perf.m3 },
-          { label: '6A', val: card?.perf.m6 },
-          { label: 'YTD', val: card?.perf.ytd },
-          { label: '1Y', val: card?.perf.y1 }
-        ].map((p) => {
-          const isUp = (p.val ?? 0) >= 0;
-          return (
-            <div key={p.label} className="flex items-center justify-between gap-1 bg-[#0e1014] px-2 py-1 rounded border border-[#1d212a]">
-              <span className="text-slate-500 shrink-0">{p.label}</span>
-              <span className={`truncate ${p.val == null ? 'text-slate-500' : isUp ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}`}>
-                {formatPct(p.val)}
-              </span>
+      {showDetails && (
+        <div className="space-y-2.5 pt-2 border-t border-[#20242d]">
+          {/* Gün İçi Aralık */}
+          <div className="grid grid-cols-3 gap-2 text-[11px] font-mono">
+            <div>
+              <div className="text-slate-500 text-[10px]">Yüksek</div>
+              <div className="text-slate-200 font-medium">{card?.dayHigh ? fmtNum(card.dayHigh) : '—'}</div>
             </div>
-          );
-        })}
-      </div>
+            <div className="text-center">
+              <div className="text-slate-500 text-[10px]">Düşük</div>
+              <div className="text-slate-200 font-medium">{card?.dayLow ? fmtNum(card.dayLow) : '—'}</div>
+            </div>
+            <div className="text-right">
+              <div className="text-slate-500 text-[10px]">Önc. Kap.</div>
+              <div className="text-slate-200 font-medium">{card?.prevClose ? fmtNum(card.prevClose) : '—'}</div>
+            </div>
+          </div>
+
+          {/* Temel Çarpanlar */}
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] font-mono border-t border-[#20242d] pt-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">F/K</span>
+              <span className="text-slate-100 font-semibold">{card?.multiples?.pe ? fmtNum(card.multiples.pe) : '—'}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">FD/FAVÖK</span>
+              <span className="text-slate-100 font-semibold">{card?.multiples?.evEbitda ? fmtNum(card.multiples.evEbitda) : '—'}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400">PD/DD</span>
+              <span className="text-slate-100 font-semibold">{card?.multiples?.pb ? fmtNum(card.multiples.pb) : '—'}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-slate-400 whitespace-nowrap">Piy. Değ.</span>
+              <span className="text-slate-100 font-semibold whitespace-nowrap">{formatMarketCapCompact(card?.multiples.marketCapTl)}</span>
+            </div>
+          </div>
+
+          {/* Performans Izgarası (1H, 1A, 3A, 6A, YTD, 1Y) */}
+          <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-[#20242d] text-[10.5px] font-mono">
+            {[
+              { label: '1H', val: card?.perf.w1 },
+              { label: '1A', val: card?.perf.m1 },
+              { label: '3A', val: card?.perf.m3 },
+              { label: '6A', val: card?.perf.m6 },
+              { label: 'YTD', val: card?.perf.ytd },
+              { label: '1Y', val: card?.perf.y1 }
+            ].map((p) => {
+              const isUp = (p.val ?? 0) >= 0;
+              return (
+                <div key={p.label} className="flex items-center justify-between gap-1 bg-[#0e1014] px-2 py-1 rounded border border-[#1d212a]">
+                  <span className="text-slate-500 shrink-0">{p.label}</span>
+                  <span className={`truncate ${p.val == null ? 'text-slate-500' : isUp ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'}`}>
+                    {formatPct(p.val)}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
