@@ -448,6 +448,20 @@ export default function SimplyView({
   onSelectReport
 }: SimplyViewProps) {
   const [activeSection, setActiveSection] = useState<SimplySectionId>('sec-ozet');
+  const [reportReadingMode, setReportReadingMode] = useState<'full' | 'executive'>(() => {
+    if (typeof window === 'undefined') return 'full';
+    try {
+      return localStorage.getItem('fin_report_reading_mode_v1') === 'executive' ? 'executive' : 'full';
+    } catch {
+      return 'full';
+    }
+  });
+  const updateReportReadingMode = useCallback((mode: 'full' | 'executive') => {
+    setReportReadingMode(mode);
+    try {
+      localStorage.setItem('fin_report_reading_mode_v1', mode);
+    } catch {}
+  }, []);
   const [selectedTableTab, setSelectedTableTab] = useState<'bs' | 'is' | 'cf' | 'ratios'>('bs');
   const [chartPeriodMode, setChartPeriodMode] = useState<'quarterly' | 'ttm'>('quarterly');
   const [reportFontSize, setReportFontSize] = useState<'compact' | 'normal' | 'large'>('normal');
@@ -1685,6 +1699,28 @@ export default function SimplyView({
   }, []);
 
   const scrollToSection = useCallback((id: SimplySectionId) => {
+    const deepDiveIds: SimplySectionId[] = [
+      'sec-grafikler',
+      'sec-tablolar',
+      'sec-carpanlar',
+      'sec-temettu',
+      'sec-rehberlik',
+    ];
+    if (reportReadingMode === 'executive' && deepDiveIds.includes(id)) {
+      updateReportReadingMode('full');
+      setTimeout(() => {
+        const target = document.getElementById(id);
+        if (target) {
+          const isMobile = typeof window !== 'undefined' && window.innerWidth < 1024;
+          const yOffset = isMobile ? -112 : -76;
+          const y = target.getBoundingClientRect().top + window.pageYOffset + yOffset;
+          window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+          setActiveSection(id);
+        }
+      }, 45);
+      return;
+    }
+
     const el = document.getElementById(id);
     if (el) {
       isProgrammaticScrollRef.current = true;
@@ -1701,7 +1737,7 @@ export default function SimplyView({
       window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
       setActiveSection(id);
     }
-  }, []);
+  }, [reportReadingMode, updateReportReadingMode]);
 
   const scrollToDomId = useCallback((domId: string, parentSection?: SimplySectionId) => {
     const el = document.getElementById(domId);
@@ -2885,6 +2921,28 @@ export default function SimplyView({
               </button>
             </div>
 
+            {/* Okuma Modu: Tam Rapor / Hızlı Özet */}
+            <div className="grid grid-cols-2 gap-1 bg-[#101319] p-1 rounded-lg border border-[#232A38] w-full">
+              <button
+                type="button"
+                onClick={() => updateReportReadingMode('full')}
+                className={`py-1 px-2 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                  reportReadingMode === 'full' ? 'bg-[#1A202D] text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Tam Rapor
+              </button>
+              <button
+                type="button"
+                onClick={() => updateReportReadingMode('executive')}
+                className={`py-1 px-2 rounded-md text-[11px] font-medium cursor-pointer transition-colors ${
+                  reportReadingMode === 'executive' ? 'bg-[#1A202D] text-white' : 'text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                Hızlı Özet
+              </button>
+            </div>
+
             {/* 10 Sekme Listesi (Arkası Kartsız, Dengeli ve Sıkışmayan Menü) */}
             <nav className="space-y-1 pt-1 border-t border-[#282d37]/40 w-full">
               {NAVIGATION_ITEMS.map((item) => {
@@ -2897,7 +2955,7 @@ export default function SimplyView({
                     onClick={() => scrollToSection(item.id)}
                     className={`w-full flex items-center gap-2.5 py-1.5 px-3 rounded-md text-[13.5px] transition cursor-pointer text-left ${
                       isActive
-                        ? 'bg-white/[0.06] text-white font-bold border-l-2 border-[#f5c242] pl-2.5 shadow-sm'
+                        ? 'bg-[#1A202D] text-white font-semibold border-l-2 border-emerald-400 pl-2.5 shadow-sm'
                         : 'text-slate-400 hover:text-white hover:bg-white/[0.04] font-medium'
                     }`}
                   >
@@ -2977,6 +3035,32 @@ export default function SimplyView({
                   </span>
                 </div>
 
+                <div className="hidden xl:flex items-center gap-1 bg-[#0E1118] px-1.5 py-1 rounded-lg border border-[#232A38]">
+                  {(
+                    [
+                      { id: 'sec-ozet', label: 'Özet' },
+                      { id: 'sec-grafikler', label: 'Grafikler' },
+                      { id: 'sec-tablolar', label: 'Tablolar' },
+                      { id: 'sec-adildeger', label: 'Adil Değer' },
+                      { id: 'sec-yatirim-tezi', label: 'Tez' },
+                      { id: 'sec-gecmis', label: 'Geçmiş' },
+                    ] as const
+                  ).map((pill) => (
+                    <button
+                      key={pill.id}
+                      type="button"
+                      onClick={() => scrollToSection(pill.id)}
+                      className={`px-2 py-0.5 rounded text-[11px] font-sans font-medium cursor-pointer transition-colors ${
+                        activeSection === pill.id
+                          ? 'bg-[#1A202D] text-white'
+                          : 'text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {pill.label}
+                    </button>
+                  ))}
+                </div>
+
                 <div className="flex items-center gap-1.5 shrink-0">
                   {onTogglePortfolio && (
                     <button
@@ -3023,7 +3107,7 @@ export default function SimplyView({
           {/* BÖLÜM 1: GENEL BAKIŞ & SNOWFLAKE (#sec-ozet)                             */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Özet Panosu Hatası">
-          <section id="sec-ozet" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-ozet" className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6">
 
             {/* Canlı Fiyat & Bölünme Kayması Şeridi */}
             <LivePriceDriftBanner
@@ -4199,11 +4283,27 @@ export default function SimplyView({
           </section>
           </ComponentErrorBoundary>
 
+          {reportReadingMode === 'executive' && (
+            <div className="rounded-xl border border-[#232A38] bg-[#12161F] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-xs font-sans text-slate-300">
+                <strong className="text-white font-semibold">Hızlı Özet Modu:</strong> Yalnızca Özet, Değerleme, Yatırım Tezi, Analist Raporu ve Geçmiş gösteriliyor.
+              </span>
+              <button
+                type="button"
+                onClick={() => updateReportReadingMode('full')}
+                className="px-3 py-1 rounded-lg bg-[#1A202D] hover:bg-[#232A38] text-white border border-[#323C4F] text-xs font-medium cursor-pointer transition-colors"
+              >
+                Tüm Bölümleri Aç
+              </button>
+            </div>
+          )}
+
           {/* ----------------------------------------------------------------------- */}
           {/* BÖLÜM 1: GRAFİKLER (#sec-grafikler)                                     */}
           {/* ----------------------------------------------------------------------- */}
+          <div className={reportReadingMode === 'executive' ? 'hidden space-y-8' : 'space-y-8'}>
           <ComponentErrorBoundary fallbackTitle="Grafik Terminali Hatası">
-          <section id="sec-grafikler" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-grafikler' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-grafikler" className={`scroll-mt-28 rounded-2xl border bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-grafikler' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#232A38]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">1</span>
@@ -4602,7 +4702,7 @@ export default function SimplyView({
           {/* BÖLÜM 2: FİNANSAL TABLOLAR (#sec-tablolar)                              */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Finansal Tablolar Hatası">
-          <section id="sec-tablolar" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-tablolar' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-tablolar" className={`scroll-mt-28 rounded-2xl border bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-tablolar' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#232A38]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">2</span>
@@ -5127,7 +5227,7 @@ export default function SimplyView({
           {/* BÖLÜM 3: ÇARPANLAR (#sec-carpanlar)                                     */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Çarpan Analizi Hatası">
-          <section id="sec-carpanlar" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-carpanlar' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-carpanlar" className={`scroll-mt-28 rounded-2xl border bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-carpanlar' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#232A38]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">3</span>
@@ -5638,12 +5738,13 @@ export default function SimplyView({
             })()}
           </section>
           </ComponentErrorBoundary>
+          </div>
 
           {/* ----------------------------------------------------------------------- */}
           {/* BÖLÜM 4: DEĞERLEME (#sec-adildeger)                                     */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Değerleme Panosu Hatası">
-          <section id="sec-adildeger" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-adildeger' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-adildeger" className={`scroll-mt-28 rounded-2xl border bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-adildeger' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#232A38]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">4</span>
@@ -6928,8 +7029,9 @@ export default function SimplyView({
           {/* ----------------------------------------------------------------------- */}
           {/* BÖLÜM 5: TEMETTÜ (#sec-temettu)                                         */}
           {/* ----------------------------------------------------------------------- */}
+          <div className={reportReadingMode === 'executive' ? 'hidden space-y-8' : 'space-y-8'}>
           <ComponentErrorBoundary fallbackTitle="Temettü Panosu Hatası">
-          <section id="sec-temettu" className={`scroll-mt-28 rounded-2xl border bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-temettu' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#242a35]'}`}>
+          <section id="sec-temettu" className={`scroll-mt-28 rounded-2xl border bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6 transition-all ${highlightedTargetId === 'sec-temettu' ? 'border-[#f5c242] ring-2 ring-[#f5c242]/60 animate-pulse shadow-[0_0_28px_rgba(245,194,66,0.25)]' : 'border-[#232A38]'}`}>
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">5</span>
@@ -7200,7 +7302,7 @@ export default function SimplyView({
           {/* BÖLÜM 6: YÖNETİM HEDEF KARNESİ (#sec-rehberlik)                          */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Yönetim Hedefleri Hatası">
-          <section id="sec-rehberlik" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-rehberlik" className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6">
             {(() => {
               const qa = liveKapQualitativeAudit || valuationInfo?.qualitative_risk_audit || report.extractedData?.qualitative_risk_audit;
               const cleanKapTargets = Array.isArray(qa?.managementTargets)
@@ -7404,12 +7506,13 @@ export default function SimplyView({
             })()}
           </section>
           </ComponentErrorBoundary>
+          </div>
 
           {/* ----------------------------------------------------------------------- */}
           {/* BÖLÜM 7: YATIRIM TEZİ (#sec-yatirim-tezi)                               */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Yatırım Tezi Panosu Hatası">
-          <section id="sec-yatirim-tezi" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-yatirim-tezi" className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6">
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3.5 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">7</span>
@@ -8155,7 +8258,7 @@ export default function SimplyView({
           {/* BÖLÜM 8: ANALİZ RAPORU (#sec-analist)                                   */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Değerleme Raporu Hatası">
-          <section id="sec-analist" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-analist" className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6">
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3.5 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">8</span>
@@ -8648,7 +8751,7 @@ export default function SimplyView({
           {/* BÖLÜM 9: GEÇMİŞ (#sec-gecmis)                                            */}
           {/* ----------------------------------------------------------------------- */}
           <ComponentErrorBoundary fallbackTitle="Geçmiş Raporlar Hatası">
-          <section id="sec-gecmis" className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6">
+          <section id="sec-gecmis" className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6">
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3 flex-wrap gap-2">
               <div className="flex items-center gap-2.5">
                 <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">9</span>

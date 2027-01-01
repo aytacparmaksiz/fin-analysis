@@ -762,7 +762,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-ozet"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6"
           >
             {/* Mobil Snowflake Radarı */}
             <div className="lg:hidden bg-[#161a23] border border-[#2a3140] rounded-xl p-4 shadow-md flex flex-col items-center text-center space-y-3">
@@ -1406,7 +1406,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-grafikler"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6"
           >
             <div className="flex items-center justify-between gap-3 flex-wrap border-b border-[#282d37] pb-3">
               <div className="flex items-center gap-2.5">
@@ -1647,7 +1647,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-tablolar"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-5"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-5"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#282d37] pb-3.5">
               <div className="flex items-center gap-2.5">
@@ -2011,7 +2011,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-carpanlar"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-5"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-5"
           >
             <div className="flex items-center gap-2.5 border-b border-[#282d37] pb-3">
               <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">
@@ -2285,7 +2285,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-adildeger"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6"
           >
             <div className="flex items-center gap-2.5 border-b border-[#282d37] pb-3">
               <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">
@@ -2307,7 +2307,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-temettu"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6"
           >
             <div className="flex items-center gap-2.5 border-b border-[#282d37] pb-3">
               <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">
@@ -2330,7 +2330,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-rehberlik"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6"
           >
             <div className="flex items-center gap-2.5 border-b border-[#282d37] pb-3">
               <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">
@@ -2349,7 +2349,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-yatirim-tezi"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-6"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-6"
           >
             <div className="flex items-center gap-2.5 border-b border-[#282d37] pb-3">
               <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">
@@ -2557,7 +2557,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-analist"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-5"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-5"
           >
             <div className="flex items-center justify-between border-b border-[#282d37] pb-3.5 flex-wrap gap-3">
               <div className="flex items-center gap-2.5">
@@ -2959,7 +2959,7 @@ export default function UsAnalysisView({
           {/* ----------------------------------------------------------------------- */}
           <section
             id="sec-gecmis"
-            className="scroll-mt-28 rounded-2xl border border-[#242a35] bg-[#101319] p-4 sm:p-7 shadow-xl space-y-5"
+            className="scroll-mt-28 rounded-2xl border border-[#232A38] bg-[#12161F] p-4 sm:p-7 shadow-xl space-y-5"
           >
             <div className="flex items-center gap-2.5 border-b border-[#282d37] pb-3">
               <span className="w-7 h-7 rounded-lg bg-[#21262d] border border-[#2e3440] flex items-center justify-center font-mono text-sm text-[#f5c242] font-bold">
