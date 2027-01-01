@@ -153,7 +153,7 @@ function StockComparisonCard({
   const strokeColor = isPositive ? '#22c55e' : '#ef4444';
 
   return (
-    <div className="fv-card bg-[#13161b] border border-[#232730] hover:border-[#323846] rounded-lg p-3.5 flex flex-col justify-between gap-3 transition-colors min-w-0">
+    <div className="fv-card bg-[#13161b] border border-[#232730] hover:border-[#323846] rounded-xl p-4 flex flex-col justify-between gap-3.5 transition-colors min-w-0">
       {/* Üst Başlık: Sembol, Fiyat, Değişim & Kapat */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -502,9 +502,9 @@ export default function MarketCockpit({
   }, [liveNewsFeed, feedTab, favoriteTickers]);
 
   return (
-    <div className="w-full space-y-3">
+    <div className="w-full space-y-4 sm:space-y-5">
       {/* ÜST PİYASA ENDEKS VE DÖVİZ ŞERİDİ */}
-      <div className="bg-[#111419] border border-[#20242d] rounded-lg px-3 sm:px-4 py-2.5 sm:py-2 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3">
+      <div className="bg-[#111419] border border-[#20242d] rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
         <div className="grid grid-cols-3 gap-x-3 gap-y-2.5 w-full sm:w-auto sm:flex sm:flex-wrap sm:items-center sm:gap-8">
           {(overview?.indices && overview.indices.length > 0
             ? overview.indices
@@ -566,11 +566,11 @@ export default function MarketCockpit({
       </div>
 
       {/* ANA İKİ SÜTUNLU YERLEŞİM */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5 items-start">
         {/* SOL & ORTA ALAN (9 Sütun) */}
-        <div className="xl:col-span-9 space-y-3 min-w-0">
+        <div className="xl:col-span-9 space-y-4 sm:space-y-5 min-w-0">
           {/* KARTLAR BÖLÜMÜ (Varsayılan Boş, Kullanıcı Ekledikçe Yan Yana Açılır) */}
-          <div className="bg-[#111419] border border-[#20242d] rounded-lg p-3.5 space-y-3">
+          <div className="bg-[#111419] border border-[#20242d] rounded-xl p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <div className="flex items-center gap-2.5">
                 <h2 className="text-sm font-sans font-bold text-white">Kartlar</h2>

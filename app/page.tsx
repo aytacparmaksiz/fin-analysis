@@ -1446,6 +1446,20 @@ export default function ValuationTerminal({
   const [discoverViewMode, setDiscoverViewMode] = useState<'cards' | 'list' | 'compact'>('list');
   const [watchlistViewMode, setWatchlistViewMode] = useState<'cards' | 'list' | 'compact'>('list');
   const [portfolioViewMode, setPortfolioViewMode] = useState<'cards' | 'list' | 'compact'>('list');
+  const [portfolioTableCompact, setPortfolioTableCompact] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return localStorage.getItem('fin_portfolio_table_compact_v1') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const togglePortfolioTableCompact = useCallback((compact: boolean) => {
+    setPortfolioTableCompact(compact);
+    try {
+      localStorage.setItem('fin_portfolio_table_compact_v1', compact ? '1' : '0');
+    } catch {}
+  }, []);
   const [portfolioDecisionFilter, setPortfolioDecisionFilter] = useState<'ALL' | 'AL' | 'NÖTR' | 'ALMA'>('ALL');
   const [favoritesDecisionFilter, setFavoritesDecisionFilter] = useState<'ALL' | 'AL' | 'NÖTR' | 'ALMA'>('ALL');
   const [savedTableSort, setSavedTableSort] = useState<{ key: 'score' | 'ticker' | 'price' | 'fairValue' | 'discount' | 'decision' | 'date' | 'sector' | 'targetWeight' | 'lots' | 'avgCost' | 'positionValue' | 'amount' | 'pnl'; direction: 'asc' | 'desc' }>({ key: 'score', direction: 'desc' });
@@ -5300,14 +5314,14 @@ export default function ValuationTerminal({
               </span>
             </div>
 
-            {/* Yatay Navigasyon Linkleri (Ana Sayfa, Akış, Portföy, Favoriler, Yatırım Temaları, Hisse Tarama) */}
+            {/* Yatay Navigasyon Linkleri (Sadeleştirilmiş Tekil Kurumsal Aktif Stil) */}
             <nav className="hidden md:flex items-center gap-1 text-sm font-medium">
               <button
                 type="button"
                 onClick={() => navigateTo('cockpit')}
                 className={`fv-pill px-3 py-1.5 rounded-lg cursor-pointer flex items-center gap-1.5 border ${
                   step === 'cockpit'
-                    ? 'text-[#f5c242] font-bold bg-[#1e232d] border-[#f5c242]/30 shadow-sm'
+                    ? 'text-white font-semibold bg-[#1A202D] border-[#323C4F] shadow-sm'
                     : 'text-slate-400 hover:text-white hover:bg-[#181c24] border-transparent'
                 }`}
               >
@@ -5319,7 +5333,7 @@ export default function ValuationTerminal({
                 onClick={() => navigateTo('saved')}
                 className={`fv-pill px-3 py-1.5 rounded-lg cursor-pointer flex items-center gap-1.5 border ${
                   step === 'saved' && analyzedTab !== 'PORTFOLIO' && analyzedTab !== 'FAVORITES'
-                    ? 'text-sky-300 font-bold bg-[#1e232d] border-sky-400/30 shadow-sm'
+                    ? 'text-white font-semibold bg-[#1A202D] border-[#323C4F] shadow-sm'
                     : 'text-slate-400 hover:text-white hover:bg-[#181c24] border-transparent'
                 }`}
               >
@@ -5334,13 +5348,13 @@ export default function ValuationTerminal({
                 onClick={() => navigateTo('portfolio')}
                 className={`fv-pill px-3 py-1.5 rounded-lg cursor-pointer flex items-center gap-1.5 border ${
                   step === 'saved' && analyzedTab === 'PORTFOLIO'
-                    ? 'text-[#f5c242] font-bold bg-[#1e232d] border-[#f5c242]/30 shadow-sm'
+                    ? 'text-white font-semibold bg-[#1A202D] border-[#323C4F] shadow-sm'
                     : 'text-slate-400 hover:text-white hover:bg-[#181c24] border-transparent'
                 }`}
               >
                 <span>Portföy</span>
                 {portfolioTickers.length > 0 && (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-[#21262d] text-[#f5c242] font-bold">
+                  <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-full bg-[#101319] border border-[#232A38] text-slate-200 font-semibold">
                     {portfolioTickers.length}
                   </span>
                 )}
@@ -5351,13 +5365,13 @@ export default function ValuationTerminal({
                 onClick={() => navigateTo('favorites')}
                 className={`fv-pill px-3 py-1.5 rounded-lg cursor-pointer flex items-center gap-1.5 border ${
                   step === 'saved' && analyzedTab === 'FAVORITES'
-                    ? 'text-amber-400 font-bold bg-[#1e232d] border-amber-400/30 shadow-sm'
+                    ? 'text-white font-semibold bg-[#1A202D] border-[#323C4F] shadow-sm'
                     : 'text-slate-400 hover:text-white hover:bg-[#181c24] border-transparent'
                 }`}
               >
                 <span>Favoriler</span>
                 {favoriteTickers.length > 0 && (
-                  <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-full bg-[#21262d] text-amber-400 font-bold">
+                  <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-full bg-[#101319] border border-[#232A38] text-slate-200 font-semibold">
                     {favoriteTickers.length}
                   </span>
                 )}
@@ -5368,7 +5382,7 @@ export default function ValuationTerminal({
                 onClick={() => navigateTo('themes')}
                 className={`fv-pill px-3 py-1.5 rounded-lg cursor-pointer border ${
                   step === 'themes'
-                    ? 'text-cyan-400 font-bold bg-[#1e232d] border-cyan-400/30 shadow-sm'
+                    ? 'text-white font-semibold bg-[#1A202D] border-[#323C4F] shadow-sm'
                     : 'text-slate-400 hover:text-white hover:bg-[#181c24] border-transparent'
                 }`}
               >
@@ -5380,7 +5394,7 @@ export default function ValuationTerminal({
                 onClick={() => navigateTo('leaderboard')}
                 className={`fv-pill px-3 py-1.5 rounded-lg cursor-pointer border ${
                   step === 'leaderboard'
-                    ? 'text-amber-400 font-bold bg-[#1e232d] border-amber-400/30 shadow-sm'
+                    ? 'text-white font-semibold bg-[#1A202D] border-[#323C4F] shadow-sm'
                     : 'text-slate-400 hover:text-white hover:bg-[#181c24] border-transparent'
                 }`}
               >
@@ -5392,7 +5406,7 @@ export default function ValuationTerminal({
                 onClick={() => navigateTo('sectors')}
                 className={`fv-pill px-3 py-1.5 rounded-lg cursor-pointer border ${
                   step === 'sectors'
-                    ? 'text-emerald-400 font-bold bg-[#1e232d] border-emerald-400/30 shadow-sm'
+                    ? 'text-white font-semibold bg-[#1A202D] border-[#323C4F] shadow-sm'
                     : 'text-slate-400 hover:text-white hover:bg-[#181c24] border-transparent'
                 }`}
               >
@@ -5408,13 +5422,16 @@ export default function ValuationTerminal({
             <button
               type="button"
               onClick={() => setIsSpotlightOpen(true)}
-              className="flex items-center gap-2 bg-[#181b20] hover:bg-[#1f242c] border border-[#2b313d] hover:border-slate-500 py-1.5 px-2.5 sm:px-3 rounded-full text-xs text-slate-400 transition cursor-pointer w-28 sm:w-44 group"
-              title="Hızlı Şirket Arama"
+              className="flex items-center justify-between gap-2 bg-[#181b20] hover:bg-[#1f242c] border border-[#2b313d] hover:border-slate-500 py-1.5 px-2.5 sm:px-3 rounded-full text-xs text-slate-400 transition cursor-pointer w-28 sm:w-48 group"
+              title="Hızlı Şirket Arama (Ctrl+K)"
             >
               <span className="flex items-center gap-2 min-w-0">
                 <Search className="w-3.5 h-3.5 text-slate-400 group-hover:text-emerald-400 transition shrink-0" />
                 <span className="text-slate-400 group-hover:text-slate-200 transition truncate">Hisse Ara...</span>
               </span>
+              <kbd className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded bg-[#101319] border border-[#232834] text-[10px] font-mono text-slate-400 shrink-0">
+                Ctrl K
+              </kbd>
             </button>
 
             {/* Bildirim Çanı (Canlı KAP & Portföy Bildirim Merkezi) */}
@@ -11435,6 +11452,28 @@ export default function ValuationTerminal({
 
                   {/* Araçlar & Arama */}
                   <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+                    {isPortfolio && currentViewMode === 'list' && (
+                      <div className="inline-flex items-center bg-[#101319] p-0.5 rounded-lg border border-[#232834]">
+                        <button
+                          type="button"
+                          onClick={() => togglePortfolioTableCompact(false)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                            !portfolioTableCompact ? 'bg-[#222836] text-white' : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          Detaylı
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => togglePortfolioTableCompact(true)}
+                          className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                            portfolioTableCompact ? 'bg-[#222836] text-white' : 'text-slate-400 hover:text-slate-200'
+                          }`}
+                        >
+                          Özet
+                        </button>
+                      </div>
+                    )}
                     <button
                       type="button"
                       onClick={() => setShowBacktestScorecard(p => !p)}
@@ -11569,32 +11608,38 @@ export default function ValuationTerminal({
                                 {savedTableSort.key === 'ticker' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
                               </span>
                             </th>
-                            <th onClick={() => toggleSavedSort('sector')} className="py-3 px-3 cursor-pointer select-none hover:text-white">
-                              <span className="inline-flex items-center gap-1">
-                                <span>Sektör</span>
-                                {sortArrow('sector')}
-                              </span>
-                            </th>
+                            {(!isPortfolio || !portfolioTableCompact) && (
+                              <th onClick={() => toggleSavedSort('sector')} className="py-3 px-3 cursor-pointer select-none hover:text-white">
+                                <span className="inline-flex items-center gap-1">
+                                  <span>Sektör</span>
+                                  {sortArrow('sector')}
+                                </span>
+                              </th>
+                            )}
                             {isPortfolio && (
                               <>
-                                <th onClick={() => toggleSavedSort('targetWeight')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
-                                  <span className="inline-flex items-center justify-center gap-1 w-full">
-                                    <span>Hedef Ağırlık</span>
-                                    {sortArrow('targetWeight')}
-                                  </span>
-                                </th>
-                                <th onClick={() => toggleSavedSort('lots')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
-                                  <span className="inline-flex items-center justify-center gap-1 w-full">
-                                    <span>Mevcut Lot</span>
-                                    {sortArrow('lots')}
-                                  </span>
-                                </th>
-                                <th onClick={() => toggleSavedSort('avgCost')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
-                                  <span className="inline-flex items-center justify-center gap-1 w-full">
-                                    <span>Alış Fiyatı</span>
-                                    {sortArrow('avgCost')}
-                                  </span>
-                                </th>
+                                {!portfolioTableCompact && (
+                                  <>
+                                    <th onClick={() => toggleSavedSort('targetWeight')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
+                                      <span className="inline-flex items-center justify-center gap-1 w-full">
+                                        <span>Hedef Ağırlık</span>
+                                        {sortArrow('targetWeight')}
+                                      </span>
+                                    </th>
+                                    <th onClick={() => toggleSavedSort('lots')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
+                                      <span className="inline-flex items-center justify-center gap-1 w-full">
+                                        <span>Mevcut Lot</span>
+                                        {sortArrow('lots')}
+                                      </span>
+                                    </th>
+                                    <th onClick={() => toggleSavedSort('avgCost')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
+                                      <span className="inline-flex items-center justify-center gap-1 w-full">
+                                        <span>Alış Fiyatı</span>
+                                        {sortArrow('avgCost')}
+                                      </span>
+                                    </th>
+                                  </>
+                                )}
                                 <th onClick={() => toggleSavedSort('positionValue')} className="py-3 px-3 text-right cursor-pointer select-none hover:text-white">
                                   <span className="inline-flex items-center justify-end gap-1 w-full">
                                     <span>Toplam Tutar</span>
@@ -11644,12 +11689,14 @@ export default function ValuationTerminal({
                                 {savedTableSort.key === 'discount' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
                               </span>
                             </th>
-                            <th onClick={() => toggleSavedSort('score')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
-                              <span className="inline-flex items-center justify-center gap-1 w-full">
-                                <span>Skor</span>
-                                {savedTableSort.key === 'score' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
-                              </span>
-                            </th>
+                            {(!isPortfolio || !portfolioTableCompact) && (
+                              <th onClick={() => toggleSavedSort('score')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
+                                <span className="inline-flex items-center justify-center gap-1 w-full">
+                                  <span>Skor</span>
+                                  {savedTableSort.key === 'score' && <span className="text-white">{savedTableSort.direction === 'asc' ? '↑' : '↓'}</span>}
+                                </span>
+                              </th>
+                            )}
                             <th onClick={() => toggleSavedSort('decision')} className="py-3 px-3 text-center cursor-pointer select-none hover:text-white">
                               <span className="inline-flex items-center justify-center gap-1 w-full">
                                 <span>Karar</span>
@@ -11718,12 +11765,16 @@ export default function ValuationTerminal({
                                     )}
                                   </div>
                                 </td>
-                                <td className="py-3 px-3 font-sans text-xs text-slate-400">
-                                  {getCompanySectorDisplayName(item.ticker, item.sector)}
-                                </td>
+                                {(!isPortfolio || !portfolioTableCompact) && (
+                                  <td className="py-3.5 px-3 font-sans text-xs text-slate-400">
+                                    {getCompanySectorDisplayName(item.ticker, item.sector)}
+                                  </td>
+                                )}
                                 {isPortfolio && (
                                   <>
-                                    <td className="py-3 px-3 text-center font-mono text-xs" onClick={(e) => e.stopPropagation()}>
+                                    {!portfolioTableCompact && (
+                                      <>
+                                        <td className="py-3.5 px-3 text-center font-mono text-xs" onClick={(e) => e.stopPropagation()}>
                                       {hAlloc ? (() => {
                                         const customW = portfolioCapitalState.positions[symUpper]?.customWeightPct;
                                         const hasCustomW = customW != null && Number.isFinite(customW);
@@ -11839,7 +11890,9 @@ export default function ValuationTerminal({
                                         className="w-20 bg-[#101319] border border-[#232834] focus:border-slate-400 rounded-md px-2 py-1 text-center text-xs font-mono font-semibold text-white tabular-nums focus:outline-none"
                                       />
                                     </td>
-                                    <td className="py-3 px-3 text-right font-mono text-xs">
+                                      </>
+                                    )}
+                                    <td className="py-3.5 px-3 text-right font-mono text-xs">
                                       {(() => {
                                         const pnlInfo = getPositionPnl(symUpper, priceNum);
                                         return pnlInfo.shares > 0 && pnlInfo.curPrice > 0 ? (
@@ -11961,9 +12014,11 @@ export default function ValuationTerminal({
                                     ) : null}
                                   </div>
                                 </td>
-                                <td className="py-3 px-3 text-center font-mono font-medium text-xs text-slate-200">
-                                  {formatScore(item.score)}
-                                </td>
+                                {(!isPortfolio || !portfolioTableCompact) && (
+                                  <td className="py-3.5 px-3 text-center font-mono font-medium text-xs text-slate-200">
+                                    {formatScore(item.score)}
+                                  </td>
+                                )}
                                 <td className="py-3 px-3 text-center">
                                   <span className={`text-xs font-mono font-semibold ${
                                     isAl ? 'text-emerald-400' :
