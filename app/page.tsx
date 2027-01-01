@@ -1461,6 +1461,8 @@ export default function ValuationTerminal({
       localStorage.setItem('fin_portfolio_table_compact_v1', compact ? '1' : '0');
     } catch {}
   }, []);
+  const [isEditingPortfolioPositions, setIsEditingPortfolioPositions] = useState<boolean>(false);
+  const [isPortfolioToolsMenuOpen, setIsPortfolioToolsMenuOpen] = useState<boolean>(false);
   const [portfolioDecisionFilter, setPortfolioDecisionFilter] = useState<'ALL' | 'AL' | 'NÖTR' | 'ALMA'>('ALL');
   const [favoritesDecisionFilter, setFavoritesDecisionFilter] = useState<'ALL' | 'AL' | 'NÖTR' | 'ALMA'>('ALL');
   const [savedTableSort, setSavedTableSort] = useState<{ key: 'score' | 'ticker' | 'price' | 'fairValue' | 'discount' | 'decision' | 'date' | 'sector' | 'targetWeight' | 'lots' | 'avgCost' | 'positionValue' | 'amount' | 'pnl'; direction: 'asc' | 'desc' }>({ key: 'score', direction: 'desc' });
@@ -11454,49 +11456,104 @@ export default function ValuationTerminal({
                   {/* Araçlar & Arama */}
                   <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
                     {isPortfolio && currentViewMode === 'list' && (
-                      <div className="inline-flex items-center bg-[#101319] p-0.5 rounded-lg border border-[#232834]">
+                      <>
+                        <div className="inline-flex items-center bg-[#101319] p-0.5 rounded-lg border border-[#232834]">
+                          <button
+                            type="button"
+                            onClick={() => togglePortfolioTableCompact(false)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                              !portfolioTableCompact ? 'bg-[#222836] text-white' : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            Detaylı
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => togglePortfolioTableCompact(true)}
+                            className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                              portfolioTableCompact ? 'bg-[#222836] text-white' : 'text-slate-400 hover:text-slate-200'
+                            }`}
+                          >
+                            Özet
+                          </button>
+                        </div>
+
                         <button
                           type="button"
-                          onClick={() => togglePortfolioTableCompact(false)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                            !portfolioTableCompact ? 'bg-[#222836] text-white' : 'text-slate-400 hover:text-slate-200'
+                          onClick={() => {
+                            setIsEditingPortfolioPositions(prev => {
+                              const next = !prev;
+                              if (next && portfolioTableCompact) {
+                                togglePortfolioTableCompact(false);
+                              }
+                              return next;
+                            });
+                          }}
+                          className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
+                            isEditingPortfolioPositions
+                              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                              : 'bg-[#101319] border-[#232834] text-slate-200 hover:text-white hover:border-[#323C4F]'
                           }`}
                         >
-                          Detaylı
+                          <span>{isEditingPortfolioPositions ? '✓ Bitti' : 'Düzenle'}</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => togglePortfolioTableCompact(true)}
-                          className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
-                            portfolioTableCompact ? 'bg-[#222836] text-white' : 'text-slate-400 hover:text-slate-200'
-                          }`}
-                        >
-                          Özet
-                        </button>
-                      </div>
+                      </>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => setShowBacktestScorecard(p => !p)}
-                      className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 ${
-                        showBacktestScorecard
-                          ? 'bg-[#f5c242]/15 border-[#f5c242]/50 text-[#f5c242]'
-                          : 'bg-[#101319] border-[#232834] text-slate-300 hover:text-white hover:border-slate-500'
-                      }`}
-                    >
-                      <Award className="w-3.5 h-3.5" />
-                      <span>Model Karnesi</span>
-                    </button>
-                    <button
-                      type="button"
-                      disabled={isResyncingDb}
-                      onClick={() => void handleResyncDatabase()}
-                      title="Veritabanındaki eski raporları LLM maliyeti olmadan güncel deterministik motora hizalar"
-                      className="px-3 py-1.5 rounded-lg border bg-[#101319] border-[#232834] text-slate-300 hover:text-white hover:border-slate-500 text-xs font-semibold transition cursor-pointer inline-flex items-center gap-1.5 disabled:opacity-50"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isResyncingDb ? 'animate-spin' : ''}`} />
-                      <span>{isResyncingDb ? 'Hizalanıyor...' : 'Motora Hizala'}</span>
-                    </button>
+
+                    {/* Açılır-Kapanır Araçlar Menüsü (Model Karnesi & Motora Hizala) */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        aria-expanded={isPortfolioToolsMenuOpen}
+                        onClick={() => setIsPortfolioToolsMenuOpen(prev => !prev)}
+                        className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer inline-flex items-center gap-1.5 ${
+                          isPortfolioToolsMenuOpen || showBacktestScorecard
+                            ? 'bg-[#1A202D] border-[#323C4F] text-white'
+                            : 'bg-[#101319] border-[#232834] text-slate-300 hover:text-white hover:border-[#323C4F]'
+                        }`}
+                      >
+                        <span>Araçlar</span>
+                        <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isPortfolioToolsMenuOpen ? 'rotate-180' : ''}`} />
+                      </button>
+
+                      {isPortfolioToolsMenuOpen && (
+                        <>
+                          <div
+                            className="fixed inset-0 z-30"
+                            onClick={() => setIsPortfolioToolsMenuOpen(false)}
+                          />
+                          <div className="absolute right-0 mt-1.5 w-48 bg-[#12161F] border border-[#232A38] rounded-xl shadow-xl py-1.5 z-40">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowBacktestScorecard(p => !p);
+                                setIsPortfolioToolsMenuOpen(false);
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-[#1A202D] flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="inline-flex items-center gap-2">
+                                <Award className="w-3.5 h-3.5 text-slate-400" />
+                                <span>Model Karnesi</span>
+                              </span>
+                              {showBacktestScorecard && <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isResyncingDb}
+                              onClick={() => {
+                                setIsPortfolioToolsMenuOpen(false);
+                                void handleResyncDatabase();
+                              }}
+                              className="w-full px-3.5 py-2 text-left text-xs font-medium text-slate-200 hover:bg-[#1A202D] flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                            >
+                              <RefreshCw className={`w-3.5 h-3.5 text-slate-400 ${isResyncingDb ? 'animate-spin' : ''}`} />
+                              <span>{isResyncingDb ? 'Hizalanıyor...' : 'Motora Hizala'}</span>
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
                     <div className="relative w-full sm:w-56">
                       <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                       <input
@@ -11767,7 +11824,7 @@ export default function ValuationTerminal({
                                   </div>
                                 </td>
                                 {(!isPortfolio || !portfolioTableCompact) && (
-                                  <td className="py-3.5 px-3 font-sans text-xs text-slate-400">
+                                  <td className="py-4 px-3 font-sans text-xs text-slate-400">
                                     {getCompanySectorDisplayName(item.ticker, item.sector)}
                                   </td>
                                 )}
@@ -11775,55 +11832,72 @@ export default function ValuationTerminal({
                                   <>
                                     {!portfolioTableCompact && (
                                       <>
-                                        <td className="py-3.5 px-3 text-center font-mono text-xs" onClick={(e) => e.stopPropagation()}>
+                                        <td
+                                          className="py-4 px-3 text-center font-mono text-xs"
+                                          onClick={isEditingPortfolioPositions ? (e) => e.stopPropagation() : undefined}
+                                        >
                                       {hAlloc ? (() => {
                                         const customW = portfolioCapitalState.positions[symUpper]?.customWeightPct;
                                         const hasCustomW = customW != null && Number.isFinite(customW);
                                         const isFrozenZero = hasCustomW && customW === 0;
                                         return (
                                           <div className="inline-flex flex-col items-center gap-0.5">
-                                            <div className="inline-flex items-center gap-1">
-                                              <input
-                                                type="text"
-                                                inputMode="decimal"
-                                                placeholder={`%${hAlloc.targetWeightPct.toFixed(1)}`}
-                                                value={
-                                                  customWeightDrafts[symUpper] != null
-                                                    ? customWeightDrafts[symUpper]
-                                                    : hasCustomW
-                                                    ? String(customW).replace('.', ',')
-                                                    : ''
-                                                }
-                                                onFocus={(e) => e.currentTarget.select()}
-                                                onChange={(e) => updateHoldingCustomWeight(symUpper, e.target.value)}
-                                                onBlur={() => setCustomWeightDrafts(prev => {
-                                                  if (prev[symUpper] == null) return prev;
-                                                  const next = { ...prev };
-                                                  delete next[symUpper];
-                                                  return next;
-                                                })}
-                                                title="Özel hedef ağırlık (%) girin; sadece mevcut lotları tutup yeni alım yapmamak için 0 yazın"
-                                                aria-label={`${symUpper} hedef ağırlık yüzdesi`}
-                                                className={`w-16 bg-[#101319] border rounded-md px-1.5 py-1 text-center text-xs font-mono font-semibold tabular-nums focus:outline-none ${
+                                            {isEditingPortfolioPositions ? (
+                                              <div className="inline-flex items-center gap-1">
+                                                <input
+                                                  type="text"
+                                                  inputMode="decimal"
+                                                  placeholder={`%${hAlloc.targetWeightPct.toFixed(1)}`}
+                                                  value={
+                                                    customWeightDrafts[symUpper] != null
+                                                      ? customWeightDrafts[symUpper]
+                                                      : hasCustomW
+                                                      ? String(customW).replace('.', ',')
+                                                      : ''
+                                                  }
+                                                  onFocus={(e) => e.currentTarget.select()}
+                                                  onChange={(e) => updateHoldingCustomWeight(symUpper, e.target.value)}
+                                                  onBlur={() => setCustomWeightDrafts(prev => {
+                                                    if (prev[symUpper] == null) return prev;
+                                                    const next = { ...prev };
+                                                    delete next[symUpper];
+                                                    return next;
+                                                  })}
+                                                  title="Özel hedef ağırlık (%) girin; sadece mevcut lotları tutup yeni alım yapmamak için 0 yazın"
+                                                  aria-label={`${symUpper} hedef ağırlık yüzdesi`}
+                                                  className={`w-16 bg-[#101319] border rounded-md px-1.5 py-1 text-center text-xs font-mono font-semibold tabular-nums focus:outline-none ${
+                                                    isFrozenZero
+                                                      ? 'border-amber-400/50 text-amber-300 focus:border-amber-300'
+                                                      : hasCustomW
+                                                      ? 'border-sky-500/50 text-sky-300 focus:border-sky-400'
+                                                      : 'border-[#232834] text-white placeholder:text-white placeholder:font-semibold focus:border-slate-400 focus:placeholder:text-slate-500'
+                                                  }`}
+                                                />
+                                                {hasCustomW && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => resetHoldingCustomWeight(symUpper)}
+                                                    title="Otomatik ağırlığa döndür"
+                                                    aria-label={`${symUpper} özel ağırlığı sıfırla`}
+                                                    className="text-[11px] leading-none text-slate-400 hover:text-white cursor-pointer px-0.5"
+                                                  >
+                                                    ×
+                                                  </button>
+                                                )}
+                                              </div>
+                                            ) : (
+                                              <span
+                                                className={`font-semibold tabular-nums ${
                                                   isFrozenZero
-                                                    ? 'border-amber-400/50 text-amber-300 focus:border-amber-300'
+                                                    ? 'text-amber-300'
                                                     : hasCustomW
-                                                    ? 'border-sky-500/50 text-sky-300 focus:border-sky-400'
-                                                    : 'border-[#232834] text-white placeholder:text-white placeholder:font-semibold focus:border-slate-400 focus:placeholder:text-slate-500'
+                                                    ? 'text-sky-300'
+                                                    : 'text-white'
                                                 }`}
-                                              />
-                                              {hasCustomW && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => resetHoldingCustomWeight(symUpper)}
-                                                  title="Otomatik ağırlığa döndür"
-                                                  aria-label={`${symUpper} özel ağırlığı sıfırla`}
-                                                  className="text-[11px] leading-none text-slate-400 hover:text-white cursor-pointer px-0.5"
-                                                >
-                                                  ×
-                                                </button>
-                                              )}
-                                            </div>
+                                              >
+                                                %{hAlloc.targetWeightPct.toFixed(1)}
+                                              </span>
+                                            )}
                                             {isFrozenZero ? (
                                               <span className="text-[10px] text-amber-300/90 whitespace-nowrap">
                                                 Sadece Tut (%0){isTopUpMode && hAlloc.existingWeightPct > 0 ? ` · %${hAlloc.existingWeightPct.toFixed(1)}` : ''}
@@ -11847,53 +11921,76 @@ export default function ValuationTerminal({
                                         );
                                       })() : <span className="text-slate-500">—</span>}
                                     </td>
-                                    <td className="py-3 px-3 text-center font-mono" onClick={(e) => e.stopPropagation()}>
-                                      <input
-                                        type="number"
-                                        min={0}
-                                        step={1}
-                                        placeholder="0"
-                                        value={(() => {
-                                          const v =
-                                            portfolioCapitalState.positions[symUpper]?.shares != null
-                                              ? portfolioCapitalState.positions[symUpper]?.shares
-                                              : hAlloc?.existingLots || 0;
-                                          return v > 0 ? v : '';
-                                        })()}
-                                        onFocus={(e) => {
-                                          if (e.currentTarget.value === '0') e.currentTarget.value = '';
-                                          else e.currentTarget.select();
-                                        }}
-                                        onChange={(e) => updateHoldingShares(symUpper, e.target.value)}
-                                        aria-label={`${symUpper} mevcut lot adedi`}
-                                        className="w-16 bg-[#101319] border border-[#232834] focus:border-slate-400 rounded-md px-2 py-1 text-center text-xs font-mono font-semibold text-white tabular-nums focus:outline-none"
-                                      />
+                                    <td
+                                      className="py-4 px-3 text-center font-mono"
+                                      onClick={isEditingPortfolioPositions ? (e) => e.stopPropagation() : undefined}
+                                    >
+                                      {(() => {
+                                        const v =
+                                          portfolioCapitalState.positions[symUpper]?.shares != null
+                                            ? portfolioCapitalState.positions[symUpper]?.shares
+                                            : hAlloc?.existingLots || 0;
+                                        if (!isEditingPortfolioPositions) {
+                                          return v > 0 ? (
+                                            <span className="font-semibold text-white tabular-nums">{v.toLocaleString('tr-TR')}</span>
+                                          ) : (
+                                            <span className="text-slate-500">—</span>
+                                          );
+                                        }
+                                        return (
+                                          <input
+                                            type="number"
+                                            min={0}
+                                            step={1}
+                                            placeholder="0"
+                                            value={v > 0 ? v : ''}
+                                            onFocus={(e) => {
+                                              if (e.currentTarget.value === '0') e.currentTarget.value = '';
+                                              else e.currentTarget.select();
+                                            }}
+                                            onChange={(e) => updateHoldingShares(symUpper, e.target.value)}
+                                            aria-label={`${symUpper} mevcut lot adedi`}
+                                            className="w-16 bg-[#101319] border border-[#232834] focus:border-slate-400 rounded-md px-2 py-1 text-center text-xs font-mono font-semibold text-white tabular-nums focus:outline-none"
+                                          />
+                                        );
+                                      })()}
                                     </td>
-                                    <td className="py-3 px-3 text-center font-mono" onClick={(e) => e.stopPropagation()}>
-                                      <input
-                                        type="text"
-                                        inputMode="decimal"
-                                        placeholder="₺0,00"
-                                        value={(() => {
-                                          if (avgCostDrafts[symUpper] != null) return avgCostDrafts[symUpper];
-                                          const c = portfolioCapitalState.positions[symUpper]?.avgCost;
-                                          return c && c > 0 ? String(c).replace('.', ',') : '';
-                                        })()}
-                                        onFocus={(e) => e.currentTarget.select()}
-                                        onChange={(e) => updateHoldingAvgCost(symUpper, e.target.value)}
-                                        onBlur={() => setAvgCostDrafts(prev => {
-                                          if (prev[symUpper] == null) return prev;
-                                          const next = { ...prev };
-                                          delete next[symUpper];
-                                          return next;
-                                        })}
-                                        aria-label={`${symUpper} ortalama alış fiyatı`}
-                                        className="w-20 bg-[#101319] border border-[#232834] focus:border-slate-400 rounded-md px-2 py-1 text-center text-xs font-mono font-semibold text-white tabular-nums focus:outline-none"
-                                      />
+                                    <td
+                                      className="py-4 px-3 text-center font-mono"
+                                      onClick={isEditingPortfolioPositions ? (e) => e.stopPropagation() : undefined}
+                                    >
+                                      {(() => {
+                                        const c = portfolioCapitalState.positions[symUpper]?.avgCost;
+                                        if (!isEditingPortfolioPositions) {
+                                          return c && c > 0 ? (
+                                            <span className="font-medium text-slate-200 tabular-nums">₺{c.toFixed(2)}</span>
+                                          ) : (
+                                            <span className="text-slate-500">—</span>
+                                          );
+                                        }
+                                        return (
+                                          <input
+                                            type="text"
+                                            inputMode="decimal"
+                                            placeholder="₺0,00"
+                                            value={avgCostDrafts[symUpper] != null ? avgCostDrafts[symUpper] : c && c > 0 ? String(c).replace('.', ',') : ''}
+                                            onFocus={(e) => e.currentTarget.select()}
+                                            onChange={(e) => updateHoldingAvgCost(symUpper, e.target.value)}
+                                            onBlur={() => setAvgCostDrafts(prev => {
+                                              if (prev[symUpper] == null) return prev;
+                                              const next = { ...prev };
+                                              delete next[symUpper];
+                                              return next;
+                                            })}
+                                            aria-label={`${symUpper} ortalama alış fiyatı`}
+                                            className="w-20 bg-[#101319] border border-[#232834] focus:border-slate-400 rounded-md px-2 py-1 text-center text-xs font-mono font-semibold text-white tabular-nums focus:outline-none"
+                                          />
+                                        );
+                                      })()}
                                     </td>
                                       </>
                                     )}
-                                    <td className="py-3.5 px-3 text-right font-mono text-xs">
+                                    <td className="py-4 px-3 text-right font-mono text-xs">
                                       {(() => {
                                         const pnlInfo = getPositionPnl(symUpper, priceNum);
                                         return pnlInfo.shares > 0 && pnlInfo.curPrice > 0 ? (
