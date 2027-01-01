@@ -1473,6 +1473,7 @@ export default function ValuationTerminal({
   const [newsCategoryFilter, setNewsCategoryFilter] = useState<string>('ALL');
   const [newsImpactFilter, setNewsImpactFilter] = useState<'ALL' | 'HIGH_IMPACT' | 'POSITIVE' | 'NEGATIVE' | 'NEUTRAL'>('ALL');
   const [newsSearchTerm, setNewsSearchTerm] = useState<string>('');
+  const [newsScopeFilter, setNewsScopeFilter] = useState<'ALL' | 'MINE'>('ALL');
   const [liveNewsFeed, setLiveNewsFeed] = useState<CompanyNewsItem[]>([]);
   const [selectedDisclosure, setSelectedDisclosure] = useState<CompanyNewsItem | null>(null);
   const [isHydratingDisclosure, setIsHydratingDisclosure] = useState<boolean>(false);
@@ -9259,7 +9260,14 @@ export default function ValuationTerminal({
                 NEUTRAL: baseFeed.filter(i => i.impact === 'NEUTRAL').length,
               };
 
+              const myFeedTickers = new Set(
+                [...portfolioTickers, ...favoriteTickers].map(t => String(t || '').trim().toUpperCase()).filter(Boolean)
+              );
+
               let newsFeed = baseFeed.filter(item => {
+                if (newsScopeFilter === 'MINE' && myFeedTickers.size > 0 && !myFeedTickers.has((item.ticker || '').toUpperCase())) {
+                  return false;
+                }
                 if (newsCategoryFilter !== 'ALL' && item.category !== newsCategoryFilter) return false;
                 if (newsImpactFilter !== 'ALL' && item.impact !== newsImpactFilter) return false;
                 return true;
@@ -9277,48 +9285,89 @@ export default function ValuationTerminal({
                 );
               }
 
+              const classifyFeedDateBucket = (timeAgo: string): 'Bugün' | 'Dün' | 'Daha Eski' => {
+                const s = String(timeAgo || '').toLocaleLowerCase('tr-TR');
+                if (s.includes('az önce') || s.includes('dk') || s.includes('saat') || s.includes('bugün')) {
+                  return 'Bugün';
+                }
+                if (s.includes('1 gün') || s.includes('dün')) {
+                  return 'Dün';
+                }
+                return 'Daha Eski';
+              };
+
+              const feedGroups = (['Bugün', 'Dün', 'Daha Eski'] as const)
+                .map((label) => ({
+                  label,
+                  items: newsFeed.filter((item) => classifyFeedDateBucket(item.timeAgo) === label),
+                }))
+                .filter((g) => g.items.length > 0);
+
               return (
-                <div className="space-y-5 fv-panel-enter">
+                <div className="max-w-5xl mx-auto space-y-5 fv-panel-enter">
                   {/* Akış İstihbarat Başlık & Kontrol Paneli */}
-                  <div className="bg-[#151821] border border-[#262c38] p-5 sm:p-6 rounded-2xl space-y-4">
+                  <div className="bg-[#12161F] border border-[#232A38] p-5 sm:p-6 rounded-2xl space-y-4">
                     <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-                      <div className="flex items-center gap-3.5">
-                        <div className="w-10 h-10 rounded-xl bg-sky-500/12 border border-sky-500/30 flex items-center justify-center text-sky-400 shrink-0 relative">
-                          <Radio className="w-5 h-5" />
-                          <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[#151821] animate-pulse" />
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl bg-[#1A202D] border border-[#323C4F] flex items-center justify-center text-slate-200 shrink-0 relative">
+                          <Radio className="w-4 h-4" />
+                          <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 ring-2 ring-[#12161F]" />
                         </div>
                         <div className="flex items-center gap-2.5 flex-wrap">
                           <h2 className="text-xl font-bold font-sans text-white tracking-tight">
                             KAP Bildirim Akışı
                           </h2>
                           {lastFeedSync && (
-                            <span className="text-[11px] text-slate-500 font-mono hidden sm:inline">
-                              • {lastFeedSync.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
+                            <span className="text-xs text-slate-400 font-mono hidden sm:inline">
+                              · {lastFeedSync.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}
                             </span>
                           )}
                         </div>
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap">
+                        {myFeedTickers.size > 0 && (
+                          <div className="inline-flex items-center bg-[#0E1118] p-0.5 rounded-lg border border-[#232A38]">
+                            <button
+                              type="button"
+                              onClick={() => setNewsScopeFilter('ALL')}
+                              className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                                newsScopeFilter === 'ALL' ? 'bg-[#1A202D] text-white' : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Tümü
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setNewsScopeFilter('MINE')}
+                              className={`px-2.5 py-1 rounded-md text-xs font-medium cursor-pointer transition-colors ${
+                                newsScopeFilter === 'MINE' ? 'bg-[#1A202D] text-white' : 'text-slate-400 hover:text-slate-200'
+                              }`}
+                            >
+                              Portföy &amp; Favori
+                            </button>
+                          </div>
+                        )}
+
                         <button
                           type="button"
                           onClick={() => refreshLiveFeed(true)}
                           disabled={isFeedLoading}
-                          className="fv-pill px-3.5 py-2 rounded-xl bg-[#101319] hover:bg-[#1e232e] border border-[#262c38] text-xs font-semibold text-slate-200 hover:text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                          className="fv-pill px-3 py-1.5 rounded-lg bg-[#0E1118] hover:bg-[#1A202D] border border-[#232A38] text-xs font-medium text-slate-200 hover:text-white flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                           title="KAP Bildirimlerini Yenile"
                         >
-                          <RefreshCw className={`w-3.5 h-3.5 ${isFeedLoading ? 'animate-spin text-sky-400' : 'text-emerald-400'}`} />
+                          <RefreshCw className={`w-3.5 h-3.5 ${isFeedLoading ? 'animate-spin text-slate-200' : 'text-emerald-400'}`} />
                           <span>{isFeedLoading ? 'Taranıyor...' : 'Yenile'}</span>
                         </button>
 
-                        <div className="relative flex-1 sm:flex-initial min-w-[245px]">
+                        <div className="relative flex-1 sm:flex-initial min-w-[220px]">
                           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                           <input
                             type="text"
                             value={newsSearchTerm}
                             onChange={(e) => setNewsSearchTerm(e.target.value)}
-                            placeholder="Hisse, ceza veya sözleşme ara..."
-                            className="w-full bg-[#101319] border border-[#262c38] rounded-xl pl-9 pr-8 py-2 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-sky-400 transition font-sans"
+                            placeholder="Hisse veya konu ara..."
+                            className="w-full bg-[#0E1118] border border-[#232A38] rounded-lg pl-9 pr-8 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-[#323C4F] transition font-sans"
                           />
                           {newsSearchTerm && (
                             <button
@@ -9336,13 +9385,13 @@ export default function ValuationTerminal({
 
                     {/* Etki / Sinyal Filtre Çubuğu */}
                     {baseFeed.length > 0 && (
-                      <div className="flex items-center gap-1.5 flex-wrap pt-3 border-t border-[#232834]">
+                      <div className="flex items-center gap-1.5 flex-wrap pt-3 border-t border-[#232A38]">
                         {[
-                          { id: 'ALL', label: 'Tümü', count: impactCounts.ALL, active: 'bg-slate-200 text-slate-950 border-slate-200' },
+                          { id: 'ALL', label: 'Tümü', count: impactCounts.ALL, active: 'bg-[#1A202D] text-white border-[#323C4F]' },
                           { id: 'NEGATIVE', label: '▼ Olumsuz / Ceza', count: impactCounts.NEGATIVE, active: 'bg-rose-500/20 text-rose-300 border-rose-500/50' },
                           { id: 'HIGH_IMPACT', label: '⚡ Yüksek Etki', count: impactCounts.HIGH_IMPACT, active: 'bg-purple-500/20 text-purple-300 border-purple-500/50' },
                           { id: 'POSITIVE', label: '▲ Olumlu', count: impactCounts.POSITIVE, active: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50' },
-                          { id: 'NEUTRAL', label: '● Bilgilendirme', count: impactCounts.NEUTRAL, active: 'bg-[#252b36] text-slate-200 border-slate-500/50' },
+                          { id: 'NEUTRAL', label: '● Bilgilendirme', count: impactCounts.NEUTRAL, active: 'bg-[#1A202D] text-slate-200 border-[#323C4F]' },
                         ].map(imp => {
                           const active = newsImpactFilter === imp.id;
                           return (
@@ -9350,14 +9399,14 @@ export default function ValuationTerminal({
                               key={imp.id}
                               type="button"
                               onClick={() => setNewsImpactFilter(imp.id as any)}
-                              className={`fv-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              className={`fv-pill inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium border cursor-pointer ${
                                 active
                                   ? imp.active
-                                  : 'bg-[#101319] text-slate-400 border-[#232834] hover:text-white'
+                                  : 'bg-[#0E1118] text-slate-400 border-[#232A38] hover:text-white'
                               }`}
                             >
                               <span>{imp.label}</span>
-                              <span className="font-mono text-[10px] opacity-80">{imp.count}</span>
+                              <span className="font-mono text-[11px] opacity-80">{imp.count}</span>
                             </button>
                           );
                         })}
@@ -9381,16 +9430,16 @@ export default function ValuationTerminal({
                           key={cat.id}
                           type="button"
                           onClick={() => setNewsCategoryFilter(cat.id)}
-                          className={`fv-pill flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap cursor-pointer border ${
+                          className={`fv-pill flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer border ${
                             active
-                              ? 'bg-sky-600 text-white border-sky-500 shadow-sm'
-                              : 'bg-[#151821] text-slate-300 border-[#262c38] hover:text-white hover:bg-[#1c212c]'
+                              ? 'bg-[#1A202D] text-white border-[#323C4F] shadow-sm'
+                              : 'bg-[#12161F] text-slate-400 border-[#232A38] hover:text-white hover:bg-[#1A202D]'
                           }`}
                         >
                           {catIcon}
                           <span>{cat.label}</span>
-                          <span className={`text-[10px] font-mono px-1.5 py-0.5 rounded-full ${
-                            active ? 'bg-black/25 text-white' : 'bg-[#101319] text-slate-400 border border-[#262c38]'
+                          <span className={`text-[11px] font-mono px-1.5 py-0.5 rounded-full ${
+                            active ? 'bg-[#0E1118] text-white' : 'bg-[#0E1118] text-slate-400'
                           }`}>
                             {cat.count}
                           </span>
@@ -9399,10 +9448,10 @@ export default function ValuationTerminal({
                     })}
                   </div>
 
-                  {/* Haber Kartları Akışı */}
+                  {/* Haber Kartları Akışı (Editoryal Tarih Gruplamalı Liste) */}
                   {savedReports.length === 0 ? (
-                    <div className="bg-[#151821] border border-[#262c38] rounded-2xl p-12 text-center text-slate-400 space-y-4">
-                      <div className="w-14 h-14 mx-auto rounded-2xl bg-sky-500/10 border border-sky-500/25 flex items-center justify-center text-sky-400">
+                    <div className="bg-[#12161F] border border-[#232A38] rounded-2xl p-12 text-center text-slate-400 space-y-4">
+                      <div className="w-14 h-14 mx-auto rounded-2xl bg-[#1A202D] border border-[#323C4F] flex items-center justify-center text-slate-200">
                         <Newspaper className="w-7 h-7" />
                       </div>
                       <h4 className="text-base font-bold text-white font-sans">
@@ -9412,7 +9461,7 @@ export default function ValuationTerminal({
                         <button
                           type="button"
                           onClick={resetToNewAnalysis}
-                          className="fv-pill inline-flex items-center gap-2 px-4 py-2.5 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold cursor-pointer font-sans"
+                          className="fv-btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer font-sans"
                         >
                           <Plus className="w-4 h-4" />
                           <span>Yeni Şirket Analiz Et</span>
@@ -9420,146 +9469,135 @@ export default function ValuationTerminal({
                       </div>
                     </div>
                   ) : isFeedLoading && liveNewsFeed.length === 0 ? (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-3">
                       {[0, 1, 2, 3].map(sk => (
-                        <div key={sk} className="bg-[#151821] border border-[#262c38] rounded-2xl p-5 space-y-3">
+                        <div key={sk} className="bg-[#12161F] border border-[#232A38] rounded-xl p-5 space-y-3">
                           <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl fv-shimmer shrink-0" />
+                            <div className="w-8 h-8 rounded-lg fv-shimmer shrink-0" />
                             <div className="flex-1 space-y-2">
                               <div className="h-3.5 w-44 rounded fv-shimmer" />
                               <div className="h-4 w-4/5 rounded fv-shimmer" />
                             </div>
                           </div>
                           <div className="h-3 w-full rounded fv-shimmer" />
-                          <div className="h-3 w-2/3 rounded fv-shimmer" />
                         </div>
                       ))}
                     </div>
                   ) : newsFeed.length === 0 ? (
-                    <div className="bg-[#151821] border border-[#262c38] rounded-2xl p-12 text-center text-slate-400 space-y-3">
-                      <Newspaper className="w-12 h-12 mx-auto text-slate-600 opacity-60" />
+                    <div className="bg-[#12161F] border border-[#232A38] rounded-2xl p-12 text-center text-slate-400 space-y-3">
+                      <Newspaper className="w-10 h-10 mx-auto text-slate-600 opacity-60" />
                       <h4 className="text-base font-bold text-slate-200 font-sans">
                         Seçili Filtrede Bildirim Bulunamadı
                       </h4>
                       <button
                         type="button"
-                        onClick={() => { setNewsCategoryFilter('ALL'); setNewsImpactFilter('ALL'); setNewsSearchTerm(''); }}
-                        className="fv-pill px-4 py-2 bg-[#21262d] hover:bg-[#2e3440] text-slate-200 rounded-xl text-xs font-bold cursor-pointer font-sans border border-[#2e3440]"
+                        onClick={() => { setNewsScopeFilter('ALL'); setNewsCategoryFilter('ALL'); setNewsImpactFilter('ALL'); setNewsSearchTerm(''); }}
+                        className="fv-pill px-4 py-2 bg-[#1A202D] hover:bg-[#232A38] text-slate-200 rounded-xl text-xs font-semibold cursor-pointer font-sans border border-[#323C4F]"
                       >
                         Tüm Filtreleri Sıfırla
                       </button>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                      {newsFeed.map((item) => {
-                        const vis = getDisclosureVisualStyle(item);
-                        return (
-                          <div
-                            key={item.id}
-                            onClick={() => openDisclosureModal(item)}
-                            role="button"
-                            tabIndex={0}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                openDisclosureModal(item);
-                              }
-                            }}
-                            className={`fv-card ${vis.hoverCls} bg-[#151821] hover:bg-[#1a1f2b] border border-[#262c38] rounded-2xl overflow-hidden cursor-pointer flex group text-left`}
-                          >
-                            {/* Sol Semantik Etki Şeridi */}
-                            <div className={`w-1.5 shrink-0 ${vis.accentBar}`} />
+                    <div className="space-y-6">
+                      {feedGroups.map((group) => (
+                        <div key={group.label} className="space-y-2.5">
+                          <div className="flex items-center justify-between px-1">
+                            <span className="text-xs font-semibold text-slate-400 font-sans">
+                              {group.label}
+                            </span>
+                            <span className="text-xs font-mono text-slate-500">
+                              {group.items.length}
+                            </span>
+                          </div>
 
-                            <div className="flex-1 min-w-0 p-4 sm:p-5 flex flex-col justify-between gap-3">
-                              <div className="space-y-2.5">
-                                {/* Üst Satır: İkon + Ticker + Kategori + Zaman + Etki Rozeti */}
-                                <div className="flex items-start justify-between gap-2.5">
-                                  <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-                                    <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${vis.iconBg}`}>
-                                      {vis.icon}
-                                    </div>
-                                    <div className="min-w-0">
-                                      <div className="flex items-center gap-1.5 flex-wrap">
-                                        <span className="font-mono font-black text-xs text-white bg-[#101319] px-2 py-0.5 rounded-md border border-[#2e3440] group-hover:border-emerald-500/40 group-hover:text-emerald-400 transition">
+                          <div className="bg-[#12161F] border border-[#232A38] rounded-xl divide-y divide-[#232A38] overflow-hidden">
+                            {group.items.map((item) => {
+                              const vis = getDisclosureVisualStyle(item);
+                              return (
+                                <div
+                                  key={item.id}
+                                  onClick={() => openDisclosureModal(item)}
+                                  role="button"
+                                  tabIndex={0}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      openDisclosureModal(item);
+                                    }
+                                  }}
+                                  className="hover:bg-[#1A202D] transition-colors cursor-pointer flex group text-left"
+                                >
+                                  <div className={`w-1 shrink-0 ${vis.accentBar}`} />
+
+                                  <div className="flex-1 min-w-0 p-4 sm:px-5 sm:py-4 space-y-2">
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                        <span className="font-mono font-bold text-xs text-white bg-[#0E1118] px-2 py-0.5 rounded border border-[#232A38] group-hover:text-emerald-400 transition">
                                           {item.ticker}
                                         </span>
-                                        <span className="text-[11px] font-sans font-semibold text-slate-300">
+                                        <span className="text-xs font-sans text-slate-400 truncate max-w-[200px]">
+                                          {item.companyName}
+                                        </span>
+                                        <span className="text-slate-600">·</span>
+                                        <span className="text-xs font-sans font-medium text-slate-300">
                                           {item.categoryLabel}
                                         </span>
-                                        <span className="text-slate-600">•</span>
-                                        <span className="text-[11px] font-mono text-slate-400">
+                                      </div>
+
+                                      <div className="flex items-center gap-2 shrink-0">
+                                        <span className={`px-2 py-0.5 rounded-full text-[11px] font-sans font-semibold border ${vis.badgeCls}`}>
+                                          {vis.badgeText}
+                                        </span>
+                                        <span className="text-xs font-mono text-slate-400">
                                           {item.timeAgo}
                                         </span>
-                                      </div>
-                                      <div className="text-[11px] text-slate-500 truncate max-w-[260px] mt-0.5 font-sans">
-                                        {item.companyName}
+                                        <a
+                                          href={item.kapUrl || item.url || getKapCompanyDisclosuresUrl(item.ticker)}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          onClick={(e) => e.stopPropagation()}
+                                          className="p-1 rounded text-slate-400 hover:text-white hover:bg-[#0E1118] transition"
+                                          title={item.kapId ? `KAP #${item.kapId}` : 'Resmi KAP Bildirimi'}
+                                        >
+                                          <ExternalLink className="w-3.5 h-3.5" />
+                                        </a>
                                       </div>
                                     </div>
+
+                                    <h3 className="text-[15px] font-semibold text-white font-sans group-hover:text-emerald-300 transition leading-snug">
+                                      {item.title}
+                                    </h3>
+
+                                    {item.keyMetrics && item.keyMetrics.length > 0 && (
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        {item.keyMetrics.map((m, mIdx) => (
+                                          <span
+                                            key={mIdx}
+                                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono border ${
+                                              m.tone === 'negative'
+                                                ? 'bg-rose-500/12 text-rose-300 border-rose-500/30'
+                                                : m.tone === 'positive'
+                                                ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/30'
+                                                : 'bg-[#0E1118] text-slate-300 border-[#232A38]'
+                                            }`}
+                                          >
+                                            <span className="opacity-75">{m.label}:</span>
+                                            <strong className="font-semibold">{m.value}</strong>
+                                          </span>
+                                        ))}
+                                      </div>
+                                    )}
+
+                                    <p className="text-[13px] text-slate-300/90 font-sans leading-relaxed line-clamp-2">
+                                      {renderHighlightedFinancialText(item.summary)}
+                                    </p>
                                   </div>
-
-                                  <span className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-sans font-bold border shrink-0 ${vis.badgeCls}`}>
-                                    {vis.badgeText}
-                                  </span>
                                 </div>
-
-                                {/* Anlamlı, Net Başlık (Jenerik "Özel Durum Açıklaması" Yerine Gerçek Olay) */}
-                                <h3 className="text-[15px] font-bold text-white font-sans group-hover:text-emerald-300 transition leading-snug">
-                                  {item.title}
-                                </h3>
-
-                                {/* Çıkarılan Kilit Finansal Metrik Hapları (Tutar, İndirim, Süre, Karşı Taraf) */}
-                                {item.keyMetrics && item.keyMetrics.length > 0 && (
-                                  <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
-                                    {item.keyMetrics.map((m, mIdx) => (
-                                      <span
-                                        key={mIdx}
-                                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono border ${
-                                          m.tone === 'negative'
-                                            ? 'bg-rose-500/12 text-rose-300 border-rose-500/30'
-                                            : m.tone === 'positive'
-                                            ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/30'
-                                            : 'bg-[#101319] text-slate-300 border-[#262c38]'
-                                        }`}
-                                      >
-                                        <span className="text-[10px] opacity-75">{m.label}:</span>
-                                        <strong className="font-bold">{m.value}</strong>
-                                      </span>
-                                    ))}
-                                  </div>
-                                )}
-
-                                {/* Gerçek KAP İçeriğinden Özet */}
-                                <p className="text-xs text-slate-300/90 font-sans leading-relaxed line-clamp-3">
-                                  {renderHighlightedFinancialText(item.summary)}
-                                </p>
-                              </div>
-
-                              {/* Alt Aksiyon Şeridi */}
-                              <div className="flex items-center justify-between pt-2.5 border-t border-[#232834] flex-wrap gap-2">
-                                <span className="text-[11px] font-mono text-slate-400 flex items-center gap-1.5 group-hover:text-white transition">
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                                  <span>{item.fullText ? 'Tam Metni & Özeti İncele' : 'Bildirim Detayı'}</span>
-                                  <ChevronRight className="w-3.5 h-3.5 text-slate-500 group-hover:translate-x-0.5 group-hover:text-emerald-400 transition" />
-                                </span>
-
-                                <div className="flex items-center gap-2.5">
-                                  <a
-                                    href={item.kapUrl || item.url || getKapCompanyDisclosuresUrl(item.ticker)}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    onClick={(e) => e.stopPropagation()}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#101319] hover:bg-sky-600/20 text-sky-400 hover:text-sky-300 border border-[#262c38] hover:border-sky-500/40 text-[11px] font-mono font-bold transition"
-                                    title="Doğrudan KAP resmi bildirim sayfasını aç"
-                                  >
-                                    <span>{item.kapId ? `KAP #${item.kapId}` : 'KAP'}</span>
-                                    <ExternalLink className="w-3 h-3" />
-                                  </a>
-                                </div>
-                              </div>
-                            </div>
+                              );
+                            })}
                           </div>
-                        );
-                      })}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>
